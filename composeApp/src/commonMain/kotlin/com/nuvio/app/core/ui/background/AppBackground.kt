@@ -128,7 +128,8 @@ internal fun AppBackgroundHost(content: @Composable () -> Unit) {
     val geometry = remember { AppBackgroundGeometry() }
     val blurred = rememberBlurredBackground(model)
 
-    val hasImage = model != null
+    val cinemaBackdrop = com.nuvio.app.features.player.cinemaBackdrop() // Quest 3D hook
+    val hasImage = model != null || cinemaBackdrop != null
     val tokens = remember(baseTokens, hasImage, glassStyle) { baseTokens.withAppBackground(hasImage, glassStyle) }
     val scheme = remember(baseScheme, hasImage, glassStyle) { baseScheme.withAppBackground(hasImage, glassStyle) }
     val glass = remember(blurred, dim, glassStyle, geometry, hasImage) {
@@ -180,6 +181,7 @@ internal fun AppBackgroundHost(content: @Composable () -> Unit) {
                 )
             }
         }
+        cinemaBackdrop?.let { Box(Modifier.fillMaxSize().background(it)) } // Quest 3D hook
         CompositionLocalProvider(
             LocalNuvioThemeTokens provides tokens,
             LocalAppGlass provides glass,

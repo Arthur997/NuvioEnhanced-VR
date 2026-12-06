@@ -102,6 +102,9 @@ import com.nuvio.app.features.player.anime.AnimeShaderStatusTracker
 import com.nuvio.app.features.player.anime.AnimeShaders
 import com.nuvio.app.features.player.bluray.BlurayPlaybackSession
 import com.nuvio.app.features.player.swdecoder.SoftwareVideoRenderer
+import com.nuvio.app.features.player.quest3d.LocalStereoVideoSurface
+import com.nuvio.app.features.player.quest3d.bindStereoVideoOutput
+import com.nuvio.app.features.player.quest3d.forStereoOutput
 import com.nuvio.app.features.autosync.rememberLibmpvAutoSyncCoordinator
 import com.nuvio.app.R
 import com.nuvio.app.core.logging.InAppLogger
@@ -222,7 +225,7 @@ actual fun PlatformPlayerSurface(
         AndroidPlaybackEngine.ExoPlayer
     } else {
         playbackEngine ?: playerSettings.androidPlaybackEngine
-    }
+    }.forStereoOutput(LocalStereoVideoSurface.current) // Quest 3D hook
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
     }
@@ -357,8 +360,10 @@ private fun ExoPlayerSurface(
         normalizeStreamType(streamType)
     }
     val playbackDrm = remember(sourceUrl) { PlaybackDrmRegistry.forUrl(sourceUrl) }
-    val useLibmpvAss = playerSettings.useLibmpvAss && AiostreamsAss.isAvailable
-    val useLibass = playerSettings.useLibass && !useLibmpvAss
+    val stereoSurface = LocalStereoVideoSurface.current // Quest 3D hook
+    // The ASS renderers draw on surfaces of their own, which would cover the stereo panel.
+    val useLibmpvAss = playerSettings.useLibmpvAss && AiostreamsAss.isAvailable && stereoSurface == null
+    val useLibass = playerSettings.useLibass && !useLibmpvAss && stereoSurface == null
     val aiostreamsAss = remember {
         if (useLibmpvAss) AiostreamsAssEngine(context, playerSettings.tunnelingEnabled) else null
     }
@@ -473,6 +478,7 @@ private fun ExoPlayerSurface(
                 } else factory
             }
             .let { factory -> aiostreamsAss?.extractors(factory) ?: factory }
+            .let { factory -> com.nuvio.app.features.player.quest3d.withoutSecondEyeStream(factory) } // Quest 3D hook
     }
     val networkBytesRead = remember(playerSourceKey) { AtomicLong(0L) }
     val networkSpeedSampler = remember(playerSourceKey) { ByteRateSampler() }
@@ -1917,6 +1923,7 @@ private fun ExoPlayerSurface(
                     keepScreenOn = exoPlayer.shouldKeepPlayerScreenOn()
                     this.resizeMode = resizeMode.toExoResizeMode()
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    bindStereoVideoOutput(exoPlayer, stereoSurface) // Quest 3D hook
                     playerViewRef = this
                     sidecarController.bindSubtitleView(this.subtitleView)
                     subtitleView?.addOnLayoutChangeListener { view, _, _, _, _, _, _, _, _ ->
@@ -1945,6 +1952,7 @@ private fun ExoPlayerSurface(
             },
             update = { playerView ->
                 playerView.player = exoPlayer
+                playerView.bindStereoVideoOutput(exoPlayer, stereoSurface) // Quest 3D hook
                 playerView.useController = useNativeController
                 val resizeChanged = playerView.resizeMode != resizeMode.toExoResizeMode()
                 playerView.resizeMode = resizeMode.toExoResizeMode()

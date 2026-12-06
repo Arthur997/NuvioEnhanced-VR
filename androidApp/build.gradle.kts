@@ -286,3 +286,5 @@ dependencies {
 extra["usenetSdkDirectory"] = androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
 extra["usenetNdkVersion"] = android.ndkVersion
 apply(from = rootProject.file("native/usenet/android.gradle.kts"))
+
+apply(from = "quest3d.gradle") // Quest 3D hook: Meta Spatial SDK for the immersive player

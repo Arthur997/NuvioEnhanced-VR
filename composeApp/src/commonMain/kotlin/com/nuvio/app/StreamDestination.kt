@@ -341,6 +341,7 @@ internal fun StreamDestination(
         )
         val maxAgeMs = playerSettings.streamReuseLastLinkCacheHours * 60L * 60L * 1000L
         val cached = StreamLinkCacheRepository.getValid(cacheKey, maxAgeMs)
+            ?.takeUnless { com.nuvio.app.features.streams.headsetCannotPlay(listOfNotNull(it.streamName, it.filename, it.streamDescription), it.videoSize) } // Quest 3D hook
         if (cached != null && !cached.nzbUrl.isNullOrBlank()) {
             // A built-in Usenet release opens again with today's providers, unless it cannot or has
             // failed for good since; the list then shows as usual.

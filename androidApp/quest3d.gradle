@@ -1,0 +1,59 @@
+// Quest 3D fork build settings. Applied from the end of build.gradle.kts, like reshaped.gradle,
+// so Nuvio's own build file carries a single line.
+
+def metaSpatialSdkVersion = "0.15.0"
+def versionCatalog = rootProject.extensions.getByType(VersionCatalogsExtension).named("libs")
+
+dependencies {
+    // Only the full flavor ships the immersive player; the SDK's native library is arm64-only.
+    fullImplementation "com.meta.spatial:meta-spatial-sdk:$metaSpatialSdkVersion"
+    fullImplementation "com.meta.spatial:meta-spatial-sdk-toolkit:$metaSpatialSdkVersion"
+    fullImplementation "com.meta.spatial:meta-spatial-sdk-vr:$metaSpatialSdkVersion"
+    fullImplementation "com.meta.spatial:meta-spatial-sdk-compose:$metaSpatialSdkVersion"
+    fullImplementation versionCatalog.findLibrary("compose-ui").get()
+    fullImplementation versionCatalog.findLibrary("compose-foundation").get()
+}
+
+// The app targets the Quest alone, so it ships its one ABI. The other three more than doubled
+// the APK and the native build time.
+def questAbi = "arm64-v8a"
+
+android {
+    defaultConfig {
+        ndk {
+            abiFilters questAbi
+        }
+    }
+    // One ABI needs no per-ABI APKs, and AGP rejects ABI filters combined with ABI splits.
+    splits {
+        abi {
+            enable = false
+        }
+    }
+}
+
+tasks.named("buildRust") {
+    abis = [questAbi]
+}
+
+// Debug builds of a Spatial SDK app run far slower than what ships, so smoothness is measured
+// on this one: release code with the debug key and id, so it needs no release key and
+// installs with adb.
+android {
+    buildTypes {
+        measure {
+            initWith release
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ["release"]
+        }
+    }
+}
+
+// The headset app is its own app, installed next to any other Nuvio.
+androidComponents {
+    onVariants(androidComponents.selector().all()) { variant ->
+        variant.applicationId.set("com.nuviovr.app")
+    }
+}

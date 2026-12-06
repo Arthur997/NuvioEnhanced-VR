@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="quest3d_surroundings_title">Ambiente</string>
+    <string name="quest3d_surroundings_cinema">Cinema</string>
+    <string name="quest3d_surroundings_passthrough">Minha sala (passthrough)</string>
+
+    <string name="quest3d_format_title">Formato da imagem</string>
+
+    <string name="quest3d_floating_size_title">Tamanho da tela flutuante</string>
+    <string name="quest3d_floating_size_small">Pequena</string>
+    <string name="quest3d_floating_size_medium">Média</string>
+    <string name="quest3d_floating_size_large">Grande</string>
+    <string name="quest3d_floating_size_huge">Enorme</string>
+
+    <string name="quest3d_floating_distance_title">Distância da tela flutuante</string>
+    <string name="quest3d_floating_distance_near">Perto</string>
+    <string name="quest3d_floating_distance_middle">Média</string>
+    <string name="quest3d_floating_distance_far">Longe</string>
+
+    <string name="quest3d_floating_position_title">Posição da tela flutuante</string>
+    <string name="quest3d_floating_position_ahead">Trazer para a minha frente</string>
+
+    <string name="quest3d_source_never_started">Este arquivo não pôde ser lido. Volte e escolha outra fonte.</string>
+
+    <string name="quest3d_decoded_by_software">O óculos não consegue decodificar este filme pelo chip, então ele pode travar. Outra fonte vai tocar melhor.</string>
+
+    <string name="quest3d_eyes_title">Olhos do 3D</string>
+    <string name="quest3d_eyes_as_packed">Como no arquivo</string>
+    <string name="quest3d_eyes_swapped">Invertidos</string>
+    <string name="quest3d_subtitle_depth_title">Legenda e controles</string>
+    <string name="quest3d_subtitle_depth_on_screen">Na tela</string>
+    <string name="quest3d_subtitle_depth_in_front">À frente da tela</string>
+    <string name="quest3d_subtitle_depth_well_in_front">Bem à frente da tela</string>
+    <string name="quest3d_layout_detected">Este filme é 3D (%1$s). O formato da imagem pode ser trocado nas opções do cinema.</string>
+
+    <string name="quest3d_source_not_decodable">O óculos não consegue decodificar este filme. Volte e escolha outra fonte, sem Dolby Vision.</string>
+
+    <string name="quest3d_seat_title">Assento</string>
+    <string name="quest3d_seat_front">Fileira da frente</string>
+    <string name="quest3d_seat_middle">Fileira do meio</string>
+    <string name="quest3d_seat_back">Fileira do fundo</string>
+    <string name="quest3d_seat_screen_only">Só a tela</string>
+
+    <string name="quest3d_house_light_title">Luz da sala</string>
+    <string name="quest3d_house_light_off">Apagada</string>
+
+    <string name="quest3d_screen_glow_title">Luz da tela</string>
+    <string name="quest3d_screen_glow_on">Ligada</string>
+    <string name="quest3d_screen_glow_off">Desligada</string>
+</resources>

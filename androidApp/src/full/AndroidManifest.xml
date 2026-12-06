@@ -1,6 +1,68 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:horizonos="http://schemas.horizonos/sdk"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
+    <!-- Quest 3D: the Spatial SDK Compose module asks for API 28; it only runs on Quest (API 34). -->
+    <uses-sdk tools:overrideLibrary="com.meta.spatial.compose" />
+
+    <!-- Quest 3D: optional, so phones and tablets still install the app. -->
+    <uses-feature
+        android:name="android.hardware.vr.headtracking"
+        android:required="false" />
+    <!-- Quest 3D: lets the immersive player be driven with bare hands as well as controllers. -->
+    <uses-feature
+        android:name="oculus.software.handtracking"
+        android:required="false" />
+    <uses-permission android:name="com.oculus.permission.HAND_TRACKING" />
+    <!-- Quest 3D: the film can float in the viewer's real room instead of the cinema. -->
+    <uses-feature
+        android:name="com.oculus.feature.PASSTHROUGH"
+        android:required="false" />
+    <!-- Quest 3D: the system keyboard, for typing in the app panel inside the immersive screen. -->
+    <uses-feature
+        android:name="oculus.software.overlay_keyboard"
+        android:required="false" />
+    <horizonos:uses-horizonos-sdk
+        horizonos:minSdkVersion="69"
+        horizonos:targetSdkVersion="69" />
+
+    <application>
+        <meta-data
+            android:name="com.oculus.handtracking.version"
+            android:value="V2.0" />
+        <!-- Quest 3D: without the list of headsets it was made for, an app is run as one made for the
+             first Quest, which holds the display at 72 Hz whatever rate is asked for. -->
+        <meta-data
+            android:name="com.oculus.supportedDevices"
+            android:value="quest2|questpro|quest3|quest3s" />
+        <uses-native-library
+            android:name="libossdk.oculus.so"
+            android:required="false" />
+
+        <!-- Quest 3D: lets the immersive screen host the app on a panel. Without it, Horizon OS
+             refuses to start the Activity on the panel display. -->
+        <activity
+            android:name="com.nuvio.app.MainActivity"
+            android:allowEmbedded="true"
+            tools:node="merge" />
+
+        <!-- Quest 3D: the immersive screen the app and its films are shown in. configChanges avoids lifecycle restarts on Horizon OS. -->
+        <activity
+            android:name="com.nuvio.app.quest3d.Quest3dActivity"
+            android:configChanges="screenSize|screenLayout|orientation|keyboardHidden|keyboard|navigation|uiMode"
+            android:excludeFromRecents="false"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="com.oculus.intent.category.VR" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity>
+    </application>
 
 </manifest>

@@ -132,7 +132,7 @@ object StreamsRepository {
         )
         val autoPlayMode = playerSettings.streamAutoPlayMode
         val smartSettings = SmartStreamSettingsRepository.state.value
-        val smartAutoPlay = !manualSelection && smartSettings.autoPlay
+        val smartAutoPlay = !manualSelection && smartSettings.picksByRanking(autoPlayMode) // Quest 3D hook
         val smartDevice = if (smartAutoPlay) currentSmartDeviceProfile() else null
         val isAutoPlayEnabled = smartAutoPlay || (
             !manualSelection && autoPlayMode != StreamAutoPlayMode.MANUAL &&

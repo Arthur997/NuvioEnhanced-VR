@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.streams.SmartStreamRanking
+import com.nuvio.app.features.streams.picksByRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
 import com.nuvio.app.core.ui.NuvioToastController
@@ -217,7 +218,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
         }
 
         fun trySelectStream(streams: List<StreamItem>): StreamItem? =
-            if (smartSettings.autoPlay) {
+            if (smartSettings.picksByRanking(effectiveMode)) { // Quest 3D hook
                 SmartStreamRanking.rankForAutoPlay(
                     streams = streams,
                     settings = smartSettings,

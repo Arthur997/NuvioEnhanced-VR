@@ -54,7 +54,7 @@ fun DialogSurface(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
-    BasicAlertDialog(onDismissRequest = onDismissRequest, properties = properties) {
+    com.nuvio.app.features.player.DialogOrInPlace(onDismissRequest = onDismissRequest, properties = properties) { // Quest 3D hook
         Surface(
             modifier = modifier
                 .fillMaxWidth()

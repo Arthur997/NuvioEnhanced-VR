@@ -108,7 +108,7 @@ internal fun DataSource.Factory.withPlaybackBuffering(
     val readAheadBytes = settings.nativeReadAheadBytes()
     if (readAheadBytes > 0L) {
         val upstreamFactory = bufferedFactory
-        bufferedFactory = DataSource.Factory {
+        bufferedFactory = com.nuvio.app.features.player.quest3d.parallelReadAhead(upstreamFactory, readAheadBytes) ?: DataSource.Factory { // Quest 3D hook
             NativeReadAheadDataSource(upstreamFactory.createDataSource(), readAheadBytes, cacheDirectory)
         }
     }

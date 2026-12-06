@@ -109,7 +109,8 @@ internal fun LazyListScope.appearanceSettingsContent(
                 SettingsNavigationRow(
                     title = stringResource(Res.string.settings_appearance_app_icon),
                     description = stringResource(appIconState.selected.labelResource),
-                    enabled = appIconState.pending == null,
+                    enabled = appIconState.pending == null &&
+                        com.nuvio.app.features.player.Stereo3d.cinema == null, // Quest 3D hook: a headset has no launcher icons
                     isTablet = isTablet,
                     trailingContent = {
                         AppIconThumbnail(

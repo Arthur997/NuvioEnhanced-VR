@@ -357,8 +357,8 @@ object PlayerSettingsRepository {
         streamReuseLastLinkCacheHours = 24
         androidPlaybackEngine = AndroidPlaybackEngine.ExoPlayer
         autoSwitchPlaybackEngineOnError = true
-        streamAutoPlayFallbackOnFailure = false
-        streamAutoPlayFallbackMaxSources = DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
+        streamAutoPlayFallbackOnFailure = fallsBackToNextSourceByDefault() // Quest 3D hook
+        streamAutoPlayFallbackMaxSources = defaultFallbackSources() // Quest 3D hook
         streamAutoPlayFallbackStartupTimeoutSeconds = DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
         androidLibmpvVideoOutput = AndroidLibmpvVideoOutput.GpuNext
         androidLibmpvHardwareDecodingEnabled = true
@@ -383,7 +383,7 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = false
         nightModeButtonEnabled = true
         nightModeEnabled = false
-        exoNativeMemoryEnabled = false
+        exoNativeMemoryEnabled = longBuffersByDefault() // Quest 3D hook
         customPlaybackBuffersEnabled = false
         vodDiskCacheEnabled = false
         vodDiskCacheAutoSize = true
@@ -523,10 +523,10 @@ object PlayerSettingsRepository {
             ?.let { runCatching { AndroidPlaybackEngine.valueOf(it) }.getOrNull() }
             ?: AndroidPlaybackEngine.ExoPlayer
         autoSwitchPlaybackEngineOnError = PlayerSettingsStorage.loadAutoSwitchPlaybackEngineOnError() ?: true
-        streamAutoPlayFallbackOnFailure = PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() ?: false
+        streamAutoPlayFallbackOnFailure = PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() ?: fallsBackToNextSourceByDefault() // Quest 3D hook
         streamAutoPlayFallbackMaxSources = PlayerSettingsStorage.loadStreamAutoPlayFallbackMaxSources()
             ?.coerceIn(SOURCE_FALLBACK_MAX_SOURCES_RANGE)
-            ?: DEFAULT_SOURCE_FALLBACK_MAX_SOURCES
+            ?: defaultFallbackSources() // Quest 3D hook
         streamAutoPlayFallbackStartupTimeoutSeconds = PlayerSettingsStorage.loadStreamAutoPlayFallbackStartupTimeoutSeconds()
             ?.coerceIn(SOURCE_STARTUP_TIMEOUT_SECONDS_RANGE)
             ?: DEFAULT_SOURCE_STARTUP_TIMEOUT_SECONDS
@@ -557,7 +557,7 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled() ?: false
         nightModeButtonEnabled = PlayerSettingsStorage.loadNightModeButtonEnabled() ?: true
         nightModeEnabled = PlayerSettingsStorage.loadNightModeEnabled() ?: false
-        exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: false
+        exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: longBuffersByDefault() // Quest 3D hook
         customPlaybackBuffersEnabled = PlayerSettingsStorage.loadCustomPlaybackBuffersEnabled() ?: false
         vodDiskCacheEnabled = PlayerSettingsStorage.loadVodDiskCacheEnabled() ?: false
         vodDiskCacheAutoSize = PlayerSettingsStorage.loadVodDiskCacheAutoSize() ?: true

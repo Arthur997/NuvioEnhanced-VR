@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.streams.SmartStreamRanking
+import com.nuvio.app.features.streams.picksByRanking
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.features.streams.currentSmartDeviceProfile
 import co.touchlab.kermit.Logger
@@ -66,7 +67,7 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
 internal fun PlayerScreenRuntime.showErrorUnlessSourceFallback(message: String?) {
     if (tryNextUsenetReleaseAfterError(message)) return
     if (tryFallbackToNextSourceAfterError(message)) return
-    errorMessage = message
+    errorMessage = errorForHeadsetViewer(message) // Quest 3D hook
     controlsVisible = !playerControlsLocked
 }
 
@@ -121,7 +122,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     if (sourceFallbackJob?.isActive == true) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
-    if (!isIos && settings.autoSwitchPlaybackEngineOnError) return false
+    if (!isIos && settings.autoSwitchPlaybackEngineOnError && Stereo3d.cinema == null) return false // Quest 3D hook: one engine there
     if (initialLoadCompleted) return false
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false
@@ -195,7 +196,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
         }
         // The last source that failed may have been saved for reuse.
         removeFailedStreamFromCache()
-        errorMessage = message
+        errorMessage = errorForHeadsetViewer(message) // Quest 3D hook
         controlsVisible = !playerControlsLocked
     }
     return true
@@ -224,7 +225,7 @@ internal fun nextSourceFallbackCandidate(
                 stream.p2pInfoHash.equals(failedInfoHash, ignoreCase = true))
     }
     val smartSettings = SmartStreamSettingsRepository.state.value
-    if (smartSettings.autoPlay) {
+    if (smartSettings.picksByRanking(settings.streamAutoPlayMode)) { // Quest 3D hook
         return SmartStreamRanking.rankForAutoPlay(
             streams = untried,
             settings = smartSettings,

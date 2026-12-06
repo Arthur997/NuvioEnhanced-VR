@@ -286,7 +286,7 @@ internal object SmartStreamRanking {
             .mapIndexed { index, stream ->
                 val info = SmartStreamQuality.cached(stream)
                 val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
-                SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index)
+                SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus + headsetFit(stream, info), index) // Quest 3D hook
             }
             .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
             .sortedWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
@@ -314,7 +314,7 @@ internal object SmartStreamRanking {
             .filter { it.isSelectableForPlayback(debridEnabled) }
             .mapIndexed { index, stream ->
                 val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index)
+                SmartRankedStream(stream, info, score(info, device, target, runtime) + headsetFit(stream, info), index) // Quest 3D hook
             }
         val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
         val top = decent.maxWithOrNull(compareBy<SmartRankedStream> { it.score }.thenByDescending { it.index })
@@ -333,7 +333,7 @@ internal object SmartStreamRanking {
         } else {
             val ranked = filteredState.filteredGroups.flatMap { it.streams }.mapIndexed { index, stream ->
                 val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index)
+                SmartRankedStream(stream, info, score(info, device, target, runtime) + headsetFit(stream, info), index) // Quest 3D hook
             }
             sorted(ranked, settings.sortMode).map { it.stream }
         }

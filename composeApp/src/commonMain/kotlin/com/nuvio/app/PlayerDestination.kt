@@ -41,6 +41,7 @@ internal fun PlayerDestination(
         Box(modifier = Modifier.fillMaxSize())
         return
     }
+    if (com.nuvio.app.features.player.playedInCinema(route.launchId, launch, onBack)) return // Quest 3D hook
     LaunchedEffect(launch.videoId) {
         launch.videoId?.let { ResumePromptRepository.markPlayerEntered(it) }
     }

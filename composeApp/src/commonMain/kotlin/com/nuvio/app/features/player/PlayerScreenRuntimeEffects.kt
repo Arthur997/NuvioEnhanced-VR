@@ -174,6 +174,7 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
                 getString(Res.string.player_error_source_startup_timeout, startupTimeoutSeconds),
             )
         }
+        reportSourceThatNeverStarts() // Quest 3D hook
     }
 
     LaunchedEffect(

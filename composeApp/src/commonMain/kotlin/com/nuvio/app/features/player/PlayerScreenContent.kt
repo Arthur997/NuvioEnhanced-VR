@@ -113,7 +113,7 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
     BoxWithConstraints(
         modifier = args.modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .playerBackdrop(), // Quest 3D hook: see-through over the stereo video panel
     ) {
         val density = LocalDensity.current
         val horizontalSafePadding = playerHorizontalSafePadding()
@@ -230,11 +230,13 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
             LocalPlayerControlGlassEnabled provides playerSettingsUiState.playerControlGlassEnabled,
             LocalPlayerAvoidDisplayCutout provides playerSettingsUiState.avoidDisplayCutout,
         ) {
+            runtime.WithStereo3d { // Quest 3D hook
             runtime.RenderPlayerRuntimeUi(
                 partyPanelWidth = partyPanelWidth,
                 partyPanelInset = partyPanelInset,
                 dockPartyPanel = dockPartyPanel,
             )
+            }
         }
     }
 }

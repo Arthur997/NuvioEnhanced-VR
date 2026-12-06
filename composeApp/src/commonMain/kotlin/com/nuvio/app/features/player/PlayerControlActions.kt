@@ -313,7 +313,8 @@ internal fun PlayerControlActions(
     }
     val playerSettings by PlayerSettingsRepository.uiState.collectAsState()
     val toolbarLayout = playerSettings.toolbarLayout
-    val primaryActions = toolbarLayout.visibleButtons.mapNotNull(availableActions::get)
+    val primaryActions = stereo3dControlActions() + // Quest 3D hook: first, so never behind the overflow arrow
+        toolbarLayout.visibleButtons.mapNotNull(availableActions::get)
     val overflowActions = toolbarLayout.overflowButtons.mapNotNull(availableActions::get)
     val hasOverflow = overflowActions.isNotEmpty()
     var expanded by remember(hasOverflow) { mutableStateOf(false) }
@@ -451,6 +452,7 @@ internal fun playerControlActions(
     onSubmitIntroClick: (() -> Unit)?,
 ): List<PlayerControlAction> =
     listOfNotNull(
+        *stereo3dControlActions().toTypedArray(), // Quest 3D hook: first, so never behind the overflow arrow
         onNextEpisodeClick?.let {
             PlayerControlAction(
                 stringResource(Res.string.player_next_episode), it,

@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name" translatable="false">NuvioVR</string>
+
+    <item name="quest3d_video_panel_mono" type="id" />
+    <item name="quest3d_video_panel_side_by_side" type="id" />
+    <item name="quest3d_video_panel_over_under" type="id" />
+    <item name="quest3d_video_panel_side_by_side_flat" type="id" />
+    <item name="quest3d_video_panel_over_under_flat" type="id" />
+    <item name="quest3d_video_panel_side_by_side_swapped" type="id" />
+    <item name="quest3d_video_panel_over_under_swapped" type="id" />
+    <item name="quest3d_app_panel" type="id" />
+    <item name="quest3d_options_panel" type="id" />
+    <item name="quest3d_options_button_panel" type="id" />
+    <item name="quest3d_overlay_panel" type="id" />
+
+    <string name="quest3d_surroundings_title">Surroundings</string>
+    <string name="quest3d_surroundings_cinema">Cinema</string>
+    <string name="quest3d_surroundings_passthrough">My room (passthrough)</string>
+
+    <string name="quest3d_format_title">Picture format</string>
+
+    <string name="quest3d_floating_size_title">Floating screen size</string>
+    <string name="quest3d_floating_size_small">Small</string>
+    <string name="quest3d_floating_size_medium">Medium</string>
+    <string name="quest3d_floating_size_large">Large</string>
+    <string name="quest3d_floating_size_huge">Huge</string>
+
+    <string name="quest3d_floating_distance_title">Floating screen distance</string>
+    <string name="quest3d_floating_distance_near">Near</string>
+    <string name="quest3d_floating_distance_middle">Middle</string>
+    <string name="quest3d_floating_distance_far">Far</string>
+
+    <string name="quest3d_floating_position_title">Floating screen position</string>
+    <string name="quest3d_floating_position_ahead">Bring it in front of me</string>
+
+    <string name="quest3d_source_never_started">This file could not be read. Go back and choose another source.</string>
+
+    <string name="quest3d_decoded_by_software">The headset cannot decode this film on its chip, so it may stutter. Another source will play better.</string>
+
+    <string name="quest3d_eyes_title">3D eyes</string>
+    <string name="quest3d_eyes_as_packed">As packed</string>
+    <string name="quest3d_eyes_swapped">Swapped</string>
+    <string name="quest3d_subtitle_depth_title">Subtitles and controls</string>
+    <string name="quest3d_subtitle_depth_on_screen">On the screen</string>
+    <string name="quest3d_subtitle_depth_in_front">In front of it</string>
+    <string name="quest3d_subtitle_depth_well_in_front">Well in front of it</string>
+    <string name="quest3d_layout_detected">This film is 3D (%1$s). The picture format can be changed in the cinema options.</string>
+
+    <string name="quest3d_source_not_decodable">The headset cannot decode this film. Go back and choose another source, one without Dolby Vision.</string>
+
+    <string name="quest3d_seat_title">Seat</string>
+    <string name="quest3d_seat_front">Front row</string>
+    <string name="quest3d_seat_middle">Middle row</string>
+    <string name="quest3d_seat_back">Back row</string>
+    <string name="quest3d_seat_screen_only">Screen only</string>
+
+    <string name="quest3d_house_light_title">Room lights</string>
+    <string name="quest3d_house_light_off">Off</string>
+    <string name="quest3d_house_light_low">25%</string>
+    <string name="quest3d_house_light_medium">50%</string>
+    <string name="quest3d_house_light_high">75%</string>
+    <string name="quest3d_house_light_full">100%</string>
+
+    <string name="quest3d_screen_glow_title">Light from the screen</string>
+    <string name="quest3d_screen_glow_on">On</string>
+    <string name="quest3d_screen_glow_off">Off</string>
+</resources>

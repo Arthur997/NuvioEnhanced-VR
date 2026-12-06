@@ -132,6 +132,7 @@ internal object PlayerPictureInPictureManager {
     private fun Activity.canUsePictureInPicture(): Boolean {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false
         if (isFinishing || isDestroyed) return false
+        if (Stereo3d.cinema != null) return false // Quest 3D hook: no windows to shrink into in a headset
         if (!packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)) return false
         if (this is ComponentActivity && !lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return false
         return true

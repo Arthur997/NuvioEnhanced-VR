@@ -122,10 +122,12 @@ open class MainActivity : AppCompatActivity() {
         SentrySettingsStorage.initialize(applicationContext)
         SentryInitializer.start(application)
         super.onCreate(savedInstanceState)
+        if (com.nuvio.app.features.player.quest3d.Stereo3dAndroid.openCinemaInstead(this)) return // Quest 3D hook
         ProfileBiometricAuth.initialize(this)
         AutoSyncPreferencesAndroid.initialize(applicationContext) // AutoSync hook
         AudioSyncFallback.initialize(applicationContext)
         window.setBackgroundDrawableResource(R.color.nuvio_background)
+        com.nuvio.app.features.player.quest3d.Stereo3dAndroid.showCinemaBehind(this) // Quest 3D hook
         SyncClientIdentityStorage.initialize(applicationContext)
         AddonHttpClientProvider.initialize(applicationContext)
         AddonStorage.initialize(applicationContext)
