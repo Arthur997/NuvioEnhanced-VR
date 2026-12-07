@@ -65,8 +65,7 @@ object Stereo3dAndroid {
      * floating panel. Started any other way, the Activity opens that screen and steps aside.
      */
     fun openCinemaInstead(activity: Activity): Boolean {
-        val isHostedByCinema = Stereo3d.cinema != null
-        if (isHostedByCinema) return false
+        if (isHostedByCinema(activity)) return false
         val immersiveIntent = Intent().setClassName(activity, IMMERSIVE_ACTIVITY_CLASS)
         val packageManager = activity.packageManager
         val hasCinema = packageManager.hasSystemFeature(HEADSET_FEATURE) &&
@@ -75,6 +74,17 @@ object Stereo3dAndroid {
         activity.startActivity(immersiveIntent.setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         activity.finish()
         return true
+    }
+
+    /**
+     * Whether this Activity is the one on the cinema's panel. The cinema being alive is not
+     * enough: left in the background, it is still alive when the app is opened again from the
+     * library, and that second Activity would otherwise stay as a flat window the size of a phone.
+     * The cinema starts its panel without the launcher category; the library always sends it.
+     */
+    private fun isHostedByCinema(activity: Activity): Boolean {
+        if (Stereo3d.cinema == null) return false
+        return activity.intent?.hasCategory(Intent.CATEGORY_LAUNCHER) != true
     }
 
     /**

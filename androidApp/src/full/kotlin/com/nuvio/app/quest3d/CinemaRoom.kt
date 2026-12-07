@@ -31,6 +31,10 @@ private const val FIRST_ROW_FLOOR_METERS = 0.3f
 private const val ROW_PITCH_METERS = 1.5f
 private const val ROW_RISE_METERS = 0.62f
 
+// The viewer's eyes are put here whatever their real height: someone lying on a sofa, or whose
+// headset has the floor wrong, would otherwise watch from inside the seat.
+private const val SEATED_EYE_HEIGHT_METERS = 1.15f
+
 /** Each step starts this far ahead of its seats; before the first one the floor is flat. */
 private const val LEG_ROOM_METERS = 0.8f
 internal const val FRONT_FLOOR_LENGTH_METERS = FIRST_ROW_DEPTH_METERS - LEG_ROOM_METERS
@@ -56,6 +60,10 @@ internal enum class CinemaSeat(@StringRes val labelRes: Int, private val row: In
     /** The middle seat with the room hidden: only the screen, in the dark. */
     ScreenOnly(R.string.quest3d_seat_screen_only, row = 5, showsRoom = false),
     ;
+
+    /** Where the eyes of someone sitting in the seat are. */
+    val eyePosition: Vector3
+        get() = Vector3(floorPosition.x, floorPosition.y + SEATED_EYE_HEIGHT_METERS, floorPosition.z)
 
     /** Floor point under the viewer: the centre seat of the row, on that row's step. */
     val floorPosition: Vector3

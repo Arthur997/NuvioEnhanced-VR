@@ -10,7 +10,6 @@ import com.nuvio.app.features.player.StereoLayout
 
 private const val SEAT_EXTRA = "seat"
 private const val HOUSE_LIGHT_EXTRA = "light"
-private const val YAW_EXTRA = "yaw"
 private const val PREVIEW_EXTRA = "preview"
 private const val SURROUNDINGS_EXTRA = "surroundings"
 private const val FLOATING_SIZE_EXTRA = "size"
@@ -27,15 +26,14 @@ private const val SUBTITLE_DEPTH_EXTRA = "subtitles"
  * the command line:
  *
  *   adb shell am start -n <package>/com.nuvio.app.quest3d.Quest3dActivity --ez preview true \
- *       --es seat Front --es light High --es surroundings Passthrough --ef yaw 30 \
+ *       --es seat Front --es light High --es surroundings Passthrough \
  *       --es size Small --es distance Far --es video /sdcard/Android/data/<package>/files/film.mp4 \
  *       --es screen Direct --ef fps 30
  *
  * [videoPath] plays a file on the screen instead of the test card, [videoScreen] builds the screen
  * another way and [framesPerSecond] stands in for a film of that rate: together they show what
  * each way of showing a film costs, read from the frame statistics the headset logs.
- *
- * [yawDegrees] turns the viewer, which matters when the headset lies on a desk facing anywhere.
+
  */
 internal class RoomPreview(
     val seat: CinemaSeat?,
@@ -50,7 +48,6 @@ internal class RoomPreview(
     val layout: StereoLayout,
     val areEyesSwapped: Boolean,
     val subtitleDepth: SubtitleDepth?,
-    val yawDegrees: Float,
 )
 
 /** Null for an ordinary start of the screen. */
@@ -68,7 +65,6 @@ internal fun Intent.roomPreview(): RoomPreview? =
         layout = StereoLayout.entries.firstOrNull { it.name == getStringExtra(LAYOUT_EXTRA) } ?: StereoLayout.SideBySide,
         areEyesSwapped = getBooleanExtra(SWAPPED_EYES_EXTRA, false),
         subtitleDepth = SubtitleDepth.entries.firstOrNull { it.name == getStringExtra(SUBTITLE_DEPTH_EXTRA) },
-        yawDegrees = getFloatExtra(YAW_EXTRA, 0f),
     )
 
 private const val TEST_CARD_TAG = "Quest3dPreview"

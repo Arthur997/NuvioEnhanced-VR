@@ -52,6 +52,7 @@ The app shows up in the headset library under **Unknown sources**, as **NuvioVR*
 | **Seat** — front, middle or back row, or the screen alone in the dark. | **Cinema** button → **Seat** | Middle row |
 | **Room lights** — house lights from off to 100%. | **Cinema** button → **Room lights** | 50% |
 | **Light from the screen** — the walls, floor and ceiling pick up the colours of the film as it plays, and follow a scene cut at once. | **Cinema** button → **Light from the screen** | On |
+| **Always in the seat** — wherever you sit or face when the app opens, you start in the seat, looking at the screen. Recentring from the headset puts you back. | Hold the Meta button | Always on |
 | **Screen frame** — a thin dark frame marks where the picture begins and ends in dark scenes. | — | Always on |
 
 ### Your own room
@@ -84,7 +85,7 @@ The app shows up in the headset library under **Unknown sources**, as **NuvioVR*
 | **Next source on failure** — an automatically chosen source that does not start is replaced by the next best one, up to three. | Settings → Playback → source fallback | On |
 | **Errors you can act on** — a file that never starts, or one the chip cannot decode, says so and says what to do. | — | Always on |
 | **Controller shortcuts** — push a thumbstick sideways to jump 10 seconds; the upper face button pauses. | — | Always on |
-| **Sized for a pointer** — the app and the player are drawn a quarter larger than on a phone. | — | Always on |
+| **Sized for a pointer** — the app and the player are drawn a tenth larger than on a tablet. | — | Always on |
 
 ### Known limits
 

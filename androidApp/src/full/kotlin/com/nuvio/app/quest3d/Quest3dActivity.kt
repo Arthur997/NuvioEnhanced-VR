@@ -99,9 +99,10 @@ internal enum class VideoScreen(val isReadable: Boolean, val mipLevels: Int) {
 
 // The layout the app and the player UI are drawn at, before being stretched over their panel.
 // Fewer than the panel has pixels for, on purpose: a pointer held at arm's length is far less
-// steady than a finger, and what it aims at is metres away. Everything comes out a quarter larger.
-private const val PANEL_LAYOUT_WIDTH_DP = 1024f
-private const val PANEL_LAYOUT_HEIGHT_DP = 576f
+// steady than a finger, and what it aims at is metres away. Everything comes out a tenth larger,
+// which is as far as it goes before the app falls back to the layouts it has for narrow screens.
+private const val PANEL_LAYOUT_WIDTH_DP = 1152f
+private const val PANEL_LAYOUT_HEIGHT_DP = 648f
 
 // The options panel is as tall as the floating screen and keeps its scale: 720 dp over its height.
 private const val OPTIONS_PANEL_WIDTH_PER_HEIGHT = 0.55f
@@ -117,9 +118,6 @@ private val PARKED_POSITION = Vector3(0f, -100f, 0f)
 
 // A player that has just been told to stop may still push a frame; its panel outlives it by this.
 private const val VIDEO_PANEL_RELEASE_DELAY_MS = 1_000L
-
-// A head this close to the floor is one that tracking has not found yet.
-private const val LOWEST_TRACKED_HEAD_METERS = 0.3f
 
 // A corner dragged by less than this has not been dragged.
 private const val SMALLEST_RESIZE_METERS = 0.005f
@@ -202,8 +200,10 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
      */
     private var floatingAnchor: Pose? = null
 
-    /** The seat and turn the viewer was last moved to. */
-    private var appliedViewOrigin: Pair<CinemaSeat, Float>? = null
+    private var viewerSeating: ViewerSeating? = null
+
+    /** The seat the viewer was last put in. Null when the viewer must be put in a seat again. */
+    private var seatedIn: CinemaSeat? = null
     private var panelsAreGrabbable: Boolean? = null
     private var screenGlow: ScreenGlow? = null
 
@@ -329,6 +329,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     override fun onSceneReady() {
         super.onSceneReady()
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
+        viewerSeating = ViewerSeating(scene)
         extendPointerReach()
         // A cinema seat does not move, and a thumbstick that walks the viewer away from it is a
         // way to get lost. The thumbsticks work the film instead.
@@ -554,6 +555,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     }
 
     private fun everyFrame() {
+        viewerSeating?.settle()
         followControllers()
         followFloatingScreen()
         swapEyesOfNewVideoPanel()
@@ -618,16 +620,31 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         placeFollowingPanels()
     }
 
-    /**
-     * The tracking floor goes under the seat, so the viewer's real head height is kept. Only on a
-     * change: moving the viewer again would undo a recentring done from the headset.
-     */
+    /** Asked for only on a change of seat: the viewer is free to lean and look around in between. */
     private fun moveViewerToSeat() {
-        val wanted = selectedSeat to (roomPreview?.yawDegrees ?: 0f)
-        if (wanted == appliedViewOrigin) return
-        appliedViewOrigin = wanted
-        val viewerFloor = selectedSeat.floorPosition
-        scene.setViewOrigin(viewerFloor.x, viewerFloor.y, viewerFloor.z, wanted.second)
+        if (selectedSeat == seatedIn) return
+        seatedIn = selectedSeat
+        viewerSeating?.seatAt(selectedSeat.eyePosition)
+    }
+
+    /**
+     * The viewer has sat down somewhere else, or has asked the headset to recentre: the seat and
+     * the floating screen go back in front of them.
+     */
+    private fun putViewerBackInPlace() {
+        seatedIn = null
+        floatingAnchor = null
+        arrangeScene()
+    }
+
+    override fun onRecenter(isUserInitiated: Boolean) {
+        super.onRecenter(isUserInitiated)
+        putViewerBackInPlace()
+    }
+
+    override fun onHMDMounted() {
+        super.onHMDMounted()
+        putViewerBackInPlace()
     }
 
     /**
@@ -710,10 +727,9 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
 
     /** Null while tracking has not found the viewer's head. */
     private fun screenAnchorAheadOfViewer(): Pose? {
-        val head = scene.getViewerPose()
-        val headHeight = head.t.y - selectedSeat.floorPosition.y
-        if (headHeight < LOWEST_TRACKED_HEAD_METERS) return null
-        return screenAnchorAheadOf(head, selectedFloatingDistance)
+        // Until the viewer is in the seat the head is still being measured from somewhere else.
+        if (viewerSeating?.isSettling != false) return null
+        return screenAnchorAheadOf(scene.getViewerPose(), selectedFloatingDistance)
     }
 
     private fun isInRealRoom(): Boolean = selectedSurroundings == Surroundings.Passthrough
