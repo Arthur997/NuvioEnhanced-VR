@@ -246,7 +246,10 @@ val releaseAppVersionName = providers.gradleProperty("nuvio.app.versionName").or
 val iosReleaseDisabledPhases = providers.gradleProperty("nuvio.ios.releaseDisablePhases").orNull
     ?.trim()
     ?.takeIf { it.isNotEmpty() }
-val releaseAppVersionCode = readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
+val releaseAppVersionCode = (
+    providers.gradleProperty("nuvio.app.versionCode").orNull // Quest 3D hook
+        ?: readXcconfigValue(appVersionConfigFile, "CURRENT_PROJECT_VERSION")
+    )
     ?.toIntOrNull()
     ?: error("CURRENT_PROJECT_VERSION is missing or invalid in ${appVersionConfigFile.path}")
 val iosDistribution = (
