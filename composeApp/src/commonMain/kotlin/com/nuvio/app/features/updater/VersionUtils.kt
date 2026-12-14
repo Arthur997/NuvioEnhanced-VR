@@ -52,7 +52,8 @@ internal object VersionUtils {
 
     fun normalize(raw: String?): String {
         if (raw.isNullOrBlank()) return ""
-        return raw.trim().removePrefix("v").removePrefix("V")
+        // Quest 3D hook: the headset fork tags its releases vr-1.2.3.
+        return raw.trim().removePrefix("vr-").removePrefix("v").removePrefix("V")
     }
 
     fun parse(raw: String?): SemanticVersion? {

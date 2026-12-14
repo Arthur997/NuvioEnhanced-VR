@@ -6,6 +6,12 @@ import kotlin.test.Test
 
 class VersionUtilsTest {
     @Test
+    fun `headset release tag is compared by the version after its prefix`() {
+        assertTrue(VersionUtils.isRemoteNewer("vr-0.1.2", "0.1.1"))
+        assertFalse(VersionUtils.isRemoteNewer("vr-0.1.1", "0.1.1"))
+    }
+
+    @Test
     fun `stable release is newer than its prerelease`() {
         assertTrue(VersionUtils.isRemoteNewer("1.1.0", "1.1.0-rc.2"))
     }
