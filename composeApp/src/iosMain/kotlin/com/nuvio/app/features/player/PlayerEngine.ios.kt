@@ -62,6 +62,7 @@ actual fun PlatformPlayerSurface(
     modifier: Modifier,
     playWhenReady: Boolean,
     initialPositionMs: Long?,
+    initialProgressFraction: Float?,
     initialPositionRequestKey: String?,
     resizeMode: PlayerResizeMode,
     playbackEngine: AndroidPlaybackEngine?,
@@ -543,10 +544,11 @@ actual fun PlatformPlayerSurface(
         } else {
             playbackDrm.mpvDemuxerLavfOptions()
         }
+        val playbackSource = moveUrlCredentialsToHeader(sourceUrl, sourceHeaders)
         bridge.loadFileWithAudio(
-            videoUrl = sourceUrl,
+            videoUrl = playbackSource.url,
             audioUrl = sourceAudioUrl,
-            headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
+            headersJson = encodePlaybackHeadersForBridge(playbackSource.headers),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
             lavfOptions = lavfOptions,
         )
@@ -581,7 +583,7 @@ actual fun PlatformPlayerSurface(
         bridge.applyIosVideoOutputSettings(playerSettings, interpolation = motionSmoothingActive)
     }
 
-    val nightMode = playerSettings.effectiveNightMode
+    val nightMode = playerSettings.nightMode
     LaunchedEffect(bridge, nightMode) {
         bridge.setNightMode(
             enabled = nightMode != NightMode.OFF,

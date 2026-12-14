@@ -61,6 +61,7 @@ data class PlayerSettingsUiState(
     val movieRecommendationsEnabled: Boolean = true,
     val autoShowSubtitlesOnRewindEnabled: Boolean = true,
     val autoShowSubtitlesOnMuteEnabled: Boolean = true,
+    val rememberBrightness: Boolean = false,
     val externalPlayerEnabled: Boolean = false,
     val externalPlayerForwardSubtitles: Boolean = false,
     val externalPlayerSendSkipSegments: Boolean = false,
@@ -83,6 +84,7 @@ data class PlayerSettingsUiState(
     val androidLibmpvYuv420pEnabled: Boolean = false,
     val androidAnimeUpscaleEnabled: Boolean = false,
     val androidAnimeLineSharpenEnabled: Boolean = false,
+    val androidAnimeSharpenMode: Int = AnimeSharpenModeQuality,
     val animePresetIndex: Int = 0,
     val animeAllMedia: Boolean = false,
     val androidExoChaptersEnabled: Boolean = false,
@@ -99,8 +101,6 @@ data class PlayerSettingsUiState(
     val mapDV7ToHevc: Boolean = false,
     val tunnelingEnabled: Boolean = false,
     val androidAudioPassthroughEnabled: Boolean = false,
-    val nightModeButtonEnabled: Boolean = true,
-    val nightModeEnabled: Boolean = false,
     val exoNativeMemoryEnabled: Boolean = false,
     val customPlaybackBuffersEnabled: Boolean = false,
     val vodDiskCacheEnabled: Boolean = false,
@@ -209,6 +209,7 @@ object PlayerSettingsRepository {
     private var movieRecommendationsEnabled = true
     private var autoShowSubtitlesOnRewindEnabled = true
     private var autoShowSubtitlesOnMuteEnabled = true
+    private var rememberBrightness = false
     private var externalPlayerEnabled = false
     private var externalPlayerForwardSubtitles = false
     private var externalPlayerSendSkipSegments = false
@@ -231,6 +232,7 @@ object PlayerSettingsRepository {
     private var androidLibmpvYuv420pEnabled = false
     private var androidAnimeUpscaleEnabled = false
     private var androidAnimeLineSharpenEnabled = false
+    private var androidAnimeSharpenMode = AnimeSharpenModeQuality
     private var animePresetIndex = 0
     private var animeAllMedia = false
     private var androidExoChaptersEnabled = false
@@ -247,8 +249,6 @@ object PlayerSettingsRepository {
     private var mapDV7ToHevc = false
     private var tunnelingEnabled = false
     private var androidAudioPassthroughEnabled = false
-    private var nightModeButtonEnabled = true
-    private var nightModeEnabled = false
     private var exoNativeMemoryEnabled = false
     private var customPlaybackBuffersEnabled = false
     private var vodDiskCacheEnabled = false
@@ -343,6 +343,7 @@ object PlayerSettingsRepository {
         movieRecommendationsEnabled = true
         autoShowSubtitlesOnRewindEnabled = true
         autoShowSubtitlesOnMuteEnabled = true
+        rememberBrightness = false
         externalPlayerEnabled = false
         externalPlayerForwardSubtitles = false
         externalPlayerSendSkipSegments = false
@@ -365,6 +366,7 @@ object PlayerSettingsRepository {
         androidLibmpvYuv420pEnabled = false
         androidAnimeUpscaleEnabled = false
         androidAnimeLineSharpenEnabled = false
+        androidAnimeSharpenMode = AnimeSharpenModeQuality
         animePresetIndex = 0
         animeAllMedia = false
         androidExoChaptersEnabled = false
@@ -381,8 +383,6 @@ object PlayerSettingsRepository {
         mapDV7ToHevc = false
         tunnelingEnabled = false
         androidAudioPassthroughEnabled = false
-        nightModeButtonEnabled = true
-        nightModeEnabled = false
         exoNativeMemoryEnabled = longBuffersByDefault() // Quest 3D hook
         customPlaybackBuffersEnabled = false
         vodDiskCacheEnabled = false
@@ -472,6 +472,7 @@ object PlayerSettingsRepository {
         movieRecommendationsEnabled = PlayerSettingsStorage.loadMovieRecommendationsEnabled() ?: true
         autoShowSubtitlesOnRewindEnabled = PlayerSettingsStorage.loadAutoShowSubtitlesOnRewindEnabled() ?: true
         autoShowSubtitlesOnMuteEnabled = PlayerSettingsStorage.loadAutoShowSubtitlesOnMuteEnabled() ?: true
+        rememberBrightness = PlayerSettingsStorage.loadRememberBrightness() ?: false
         externalPlayerEnabled = PlayerSettingsStorage.loadExternalPlayerEnabled() ?: false
         externalPlayerForwardSubtitles = PlayerSettingsStorage.loadExternalPlayerForwardSubtitles() ?: false
         externalPlayerSendSkipSegments = PlayerSettingsStorage.loadExternalPlayerSendSkipSegments() ?: false
@@ -537,6 +538,8 @@ object PlayerSettingsRepository {
         androidLibmpvYuv420pEnabled = PlayerSettingsStorage.loadAndroidLibmpvYuv420pEnabled() ?: false
         androidAnimeUpscaleEnabled = PlayerSettingsStorage.loadAndroidAnimeUpscaleEnabled() ?: false
         androidAnimeLineSharpenEnabled = PlayerSettingsStorage.loadAndroidAnimeLineSharpenEnabled() ?: false
+        androidAnimeSharpenMode = (PlayerSettingsStorage.loadAndroidAnimeSharpenMode() ?: AnimeSharpenModeQuality)
+            .coerceIn(AnimeSharpenModePerformance, AnimeSharpenModeQuality)
         animePresetIndex = PlayerSettingsStorage.loadAnimePresetIndex() ?: 0
         animeAllMedia = PlayerSettingsStorage.loadAnimeAllMedia() ?: false
         androidExoChaptersEnabled = PlayerSettingsStorage.loadAndroidExoChaptersEnabled() ?: false
@@ -555,8 +558,14 @@ object PlayerSettingsRepository {
         mapDV7ToHevc = PlayerSettingsStorage.loadMapDV7ToHevc() ?: false
         tunnelingEnabled = PlayerSettingsStorage.loadTunnelingEnabled() ?: false
         androidAudioPassthroughEnabled = PlayerSettingsStorage.loadAndroidAudioPassthroughEnabled() ?: false
-        nightModeButtonEnabled = PlayerSettingsStorage.loadNightModeButtonEnabled() ?: true
-        nightModeEnabled = PlayerSettingsStorage.loadNightModeEnabled() ?: false
+        if (PlayerSettingsStorage.loadNightModeEnabled() != true || PlayerSettingsStorage.loadNightModeButtonEnabled() == false) {
+            if (nightMode != NightMode.OFF) {
+                nightMode = NightMode.OFF
+                PlayerSettingsStorage.saveNightMode(NightMode.OFF.settingValue)
+            }
+            PlayerSettingsStorage.saveNightModeEnabled(true)
+            PlayerSettingsStorage.saveNightModeButtonEnabled(true)
+        }
         exoNativeMemoryEnabled = PlayerSettingsStorage.loadExoNativeMemoryEnabled() ?: longBuffersByDefault() // Quest 3D hook
         customPlaybackBuffersEnabled = PlayerSettingsStorage.loadCustomPlaybackBuffersEnabled() ?: false
         vodDiskCacheEnabled = PlayerSettingsStorage.loadVodDiskCacheEnabled() ?: false
@@ -860,6 +869,14 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveAutoShowSubtitlesOnMuteEnabled(enabled)
     }
 
+    fun setRememberBrightness(enabled: Boolean) {
+        ensureLoaded()
+        if (rememberBrightness == enabled) return
+        rememberBrightness = enabled
+        publish()
+        PlayerSettingsStorage.saveRememberBrightness(enabled)
+    }
+
     fun setExternalPlayerEnabled(enabled: Boolean) {
         ensureLoaded()
         if (enabled && externalPlayerId.isNullOrBlank()) {
@@ -1079,6 +1096,15 @@ object PlayerSettingsRepository {
         PlayerSettingsStorage.saveAndroidAnimeLineSharpenEnabled(enabled)
     }
 
+    fun setAndroidAnimeSharpenMode(mode: Int) {
+        ensureLoaded()
+        val coerced = mode.coerceIn(AnimeSharpenModePerformance, AnimeSharpenModeQuality)
+        if (androidAnimeSharpenMode == coerced) return
+        androidAnimeSharpenMode = coerced
+        publish()
+        PlayerSettingsStorage.saveAndroidAnimeSharpenMode(coerced)
+    }
+
     fun setAnimePresetIndex(index: Int) {
         ensureLoaded()
         val coerced = index.coerceIn(0, 3)
@@ -1208,22 +1234,6 @@ object PlayerSettingsRepository {
         androidAudioPassthroughEnabled = enabled
         publish()
         PlayerSettingsStorage.saveAndroidAudioPassthroughEnabled(enabled)
-    }
-
-    fun setNightModeButtonEnabled(enabled: Boolean) {
-        ensureLoaded()
-        if (nightModeButtonEnabled == enabled) return
-        nightModeButtonEnabled = enabled
-        publish()
-        PlayerSettingsStorage.saveNightModeButtonEnabled(enabled)
-    }
-
-    fun setNightModeEnabled(enabled: Boolean) {
-        ensureLoaded()
-        if (nightModeEnabled == enabled) return
-        nightModeEnabled = enabled
-        publish()
-        PlayerSettingsStorage.saveNightModeEnabled(enabled)
     }
 
     fun setExoNativeMemoryEnabled(value: Boolean) {
@@ -1758,6 +1768,7 @@ object PlayerSettingsRepository {
             movieRecommendationsEnabled = movieRecommendationsEnabled,
             autoShowSubtitlesOnRewindEnabled = autoShowSubtitlesOnRewindEnabled,
             autoShowSubtitlesOnMuteEnabled = autoShowSubtitlesOnMuteEnabled,
+            rememberBrightness = rememberBrightness,
             externalPlayerEnabled = externalPlayerEnabled,
             externalPlayerForwardSubtitles = externalPlayerForwardSubtitles,
             externalPlayerSendSkipSegments = externalPlayerSendSkipSegments,
@@ -1784,6 +1795,7 @@ object PlayerSettingsRepository {
             androidLibmpvYuv420pEnabled = androidLibmpvYuv420pEnabled,
             androidAnimeUpscaleEnabled = androidAnimeUpscaleEnabled,
             androidAnimeLineSharpenEnabled = androidAnimeLineSharpenEnabled,
+            androidAnimeSharpenMode = androidAnimeSharpenMode,
             animePresetIndex = animePresetIndex,
             animeAllMedia = animeAllMedia,
             androidExoChaptersEnabled = androidExoChaptersEnabled,
@@ -1800,8 +1812,6 @@ object PlayerSettingsRepository {
             mapDV7ToHevc = mapDV7ToHevc,
             tunnelingEnabled = tunnelingEnabled,
             androidAudioPassthroughEnabled = androidAudioPassthroughEnabled,
-            nightModeButtonEnabled = nightModeButtonEnabled,
-            nightModeEnabled = nightModeEnabled,
             exoNativeMemoryEnabled = exoNativeMemoryEnabled,
             customPlaybackBuffersEnabled = customPlaybackBuffersEnabled,
             vodDiskCacheEnabled = vodDiskCacheEnabled,
@@ -1882,3 +1892,7 @@ internal fun normalizeSkipIntroOffsetSeconds(seconds: Int?): Int =
 
 internal fun normalizePlayerSkipSeconds(seconds: Int?): Int =
     seconds?.takeIf { it in PlayerSkipSecondsOptions } ?: PLAYER_SKIP_SECONDS_DEFAULT
+
+const val AnimeSharpenModePerformance = 0
+const val AnimeSharpenModeBalanced = 1
+const val AnimeSharpenModeQuality = 2
