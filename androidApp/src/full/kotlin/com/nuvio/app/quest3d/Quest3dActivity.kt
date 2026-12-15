@@ -387,6 +387,9 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         pictureAspect = DEFAULT_PICTURE_ASPECT
         // Each film is shown as it was packed until the viewer says otherwise.
         areEyesSwapped = false
+        // The player starts the next source without leaving first when one fails: the screen of
+        // the source that failed would stay behind, lit with its last picture.
+        removeVideoPanel()
         showVideoPanel(layout)
         arrangeScene()
         // A name that does not say 3D gets a flat screen, which is right for most films. The
