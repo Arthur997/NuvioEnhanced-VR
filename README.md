@@ -1,6 +1,6 @@
 <div align="center">
 
-  <img src="https://nuvio.tv/assets/nuvio-app-logo-wordmark.webp" alt="Nuvio" width="320" />
+  <img src="assets/logo/nuvio%20vr%20long.png" alt="NuvioVR" width="520" />
 
   <h1>NuvioVR</h1>
 

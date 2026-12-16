@@ -1,8 +1,10 @@
 package com.nuvio.app.quest3d
 
 import android.content.Intent
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
 import android.media.MediaPlayer
 import android.util.Log
 import android.view.Surface
@@ -15,6 +17,7 @@ private const val SURROUNDINGS_EXTRA = "surroundings"
 private const val FLOATING_SIZE_EXTRA = "size"
 private const val FLOATING_DISTANCE_EXTRA = "distance"
 private const val VIDEO_EXTRA = "video"
+private const val PICTURE_EXTRA = "picture"
 private const val SCREEN_EXTRA = "screen"
 private const val FRAME_RATE_EXTRA = "fps"
 private const val LAYOUT_EXTRA = "layout"
@@ -30,7 +33,8 @@ private const val SUBTITLE_DEPTH_EXTRA = "subtitles"
  *       --es size Small --es distance Far --es video /sdcard/Android/data/<package>/files/film.mp4 \
  *       --es screen Direct --ef fps 30
  *
- * [videoPath] plays a file on the screen instead of the test card, [videoScreen] builds the screen
+ * [videoPath] plays a file on the screen instead of the test card and [picturePath] shows a still
+ * (--es picture, a frame packed the way --es layout says), [videoScreen] builds the screen
  * another way and [framesPerSecond] stands in for a film of that rate: together they show what
  * each way of showing a film costs, read from the frame statistics the headset logs.
 
@@ -42,6 +46,7 @@ internal class RoomPreview(
     val floatingScreenSize: FloatingScreenSize?,
     val floatingScreenDistance: FloatingScreenDistance?,
     val videoPath: String?,
+    val picturePath: String?,
     val videoScreen: VideoScreen?,
     val framesPerSecond: Float?,
     /** How the screen takes the test card: the card itself is always packed side by side. */
@@ -60,6 +65,7 @@ internal fun Intent.roomPreview(): RoomPreview? =
         floatingScreenDistance =
             FloatingScreenDistance.entries.firstOrNull { it.name == getStringExtra(FLOATING_DISTANCE_EXTRA) },
         videoPath = getStringExtra(VIDEO_EXTRA),
+        picturePath = getStringExtra(PICTURE_EXTRA),
         videoScreen = VideoScreen.entries.firstOrNull { it.name == getStringExtra(SCREEN_EXTRA) },
         framesPerSecond = getFloatExtra(FRAME_RATE_EXTRA, 0f).takeIf { it > 0f },
         layout = StereoLayout.entries.firstOrNull { it.name == getStringExtra(LAYOUT_EXTRA) } ?: StereoLayout.SideBySide,
@@ -82,6 +88,20 @@ internal fun playTestVideo(surface: Surface, path: String): MediaPlayer? =
     } catch (error: Exception) {
         Log.w(TEST_CARD_TAG, "Could not play the test video at $path", error)
         null
+    }
+
+/** Shows the picture file at [path] over the whole frame. False when it cannot be read or drawn. */
+internal fun drawPicture(surface: Surface, frameSize: FrameSizePx, path: String): Boolean =
+    try {
+        val picture = BitmapFactory.decodeFile(path) ?: error("Not a picture")
+        val canvas = surface.lockCanvas(null)
+        canvas.drawBitmap(picture, null, Rect(0, 0, frameSize.width, frameSize.height), Paint(Paint.FILTER_BITMAP_FLAG))
+        surface.unlockCanvasAndPost(canvas)
+        picture.recycle()
+        true
+    } catch (error: RuntimeException) {
+        Log.w(TEST_CARD_TAG, "Could not show the picture at $path", error)
+        false
     }
 
 /**

@@ -763,7 +763,9 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         val preview = roomPreview ?: return
         val videoPath = preview.videoPath
         if (videoPath == null) {
-            drawGlowTestCard(surface, layout.largestFrameSizePx())
+            val frameSize = layout.largestFrameSizePx()
+            val isPictureShown = preview.picturePath?.let { drawPicture(surface, frameSize, it) } ?: false
+            if (!isPictureShown) drawGlowTestCard(surface, frameSize)
         } else {
             previewPlayer?.release()
             previewPlayer = playTestVideo(surface, videoPath)
