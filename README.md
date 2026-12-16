@@ -1,13 +1,8 @@
 <div align="center">
 
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/nuvio%20long%20sem%20fundo.png" />
-    <img src="assets/logo/nuvio%20vr%20long.png" alt="NuvioVR" width="420" />
-  </picture>
+  <img src="prints/banner%20nuviovr.png" alt="NuvioVR: a film playing in the virtual cinema" width="880" />
 
-  <p>
-    <img src="prints/banner%20nuviovr.png" alt="A film playing in the virtual cinema" width="880" />
-  </p>
+  <h1>NuvioVR</h1>
 
   <p>
     Nuvio for the Meta Quest. The whole app runs inside a virtual cinema, or floats in your own room,
