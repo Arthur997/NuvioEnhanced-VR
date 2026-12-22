@@ -4,6 +4,10 @@ import android.app.Activity
 import android.app.Application
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import android.content.pm.ActivityInfo
+import android.content.pm.ApplicationInfo
+import android.content.pm.ResolveInfo
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watchprogress.WatchProgressCodec
@@ -19,7 +23,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -134,6 +140,122 @@ class ExternalPlaybackProgressTest {
     fun mxPlayerCompletionWithoutPositionIsDroppedOnErrorResult() {
         val returned = Intent().apply { putExtra("end_by", "playback_completion") }
         assertNull(ExternalPlayerActivityContract().parseResult(Activity.RESULT_FIRST_USER, returned))
+    }
+
+    @Test
+    fun targetedPlayerFallsBackToGenericVideoMimeForHlsStreams() {
+        val context = RuntimeEnvironment.getApplication()
+        registerVideoPlayerActivity(context, packageName = "cn.vr4p.oculus4xvrplayerov", appLabel = "4XVR Video Player")
+
+        val request = ExternalPlayerPlaybackRequest(
+            sourceUrl = "https://cdn.example/live/master.m3u8",
+            title = "Movie",
+        )
+        val built = assertIs<ExternalPlayerIntentResult.Success>(
+            ExternalPlayerPlatform.buildIntent(request, "pkg:cn.vr4p.oculus4xvrplayerov"),
+        )
+        val intent = assertIs<Intent>(built.intent)
+        assertEquals("cn.vr4p.oculus4xvrplayerov", intent.`package`)
+        assertEquals("video/*", intent.type)
+    }
+
+    @Test
+    fun systemPlayerFallsBackToGenericVideoMimeWhenSpecificTypeHasNoHandler() {
+        val context = RuntimeEnvironment.getApplication()
+        registerVideoPlayerActivity(context, packageName = "org.videolan.vlc", appLabel = "VLC")
+
+        val request = ExternalPlayerPlaybackRequest(
+            sourceUrl = "https://cdn.example/stream.mpd",
+            title = "Movie",
+        )
+        val built = assertIs<ExternalPlayerIntentResult.Success>(
+            ExternalPlayerPlatform.buildIntent(request, "android_system"),
+        )
+        val intent = assertIs<Intent>(built.intent)
+        assertNull(intent.`package`)
+        assertEquals("video/*", intent.type)
+    }
+
+    @Test
+    fun subtitleExtrasPreserveExtensionAndOnlyGrantClipDataForContentUris() {
+        val request = ExternalPlayerPlaybackRequest(
+            sourceUrl = source,
+            title = "Movie",
+            subtitles = listOf(
+                SubtitleInput(url = "content://com.nuvio.app.fileprovider/nuvio_subtitles/pt_Brazilian.vtt", name = "Brazilian", lang = "pt"),
+                SubtitleInput(url = "https://subs.example/en.ass", name = "English", lang = "en"),
+            ),
+        )
+        val built = assertIs<ExternalPlayerIntentResult.Success>(
+            ExternalPlayerPlatform.buildIntent(request, "android_system"),
+        )
+        val intent = assertIs<Intent>(built.intent)
+        val filenames = assertNotNull(intent.getStringArrayExtra("subs.filename"))
+        assertContentEquals(arrayOf("pt_Brazilian.vtt", "en_English.ass"), filenames)
+        val clipData = assertNotNull(intent.clipData)
+        assertEquals(1, clipData.itemCount)
+        assertEquals("content://com.nuvio.app.fileprovider/nuvio_subtitles/pt_Brazilian.vtt", clipData.getItemAt(0).uri.toString())
+    }
+
+    @Test
+    fun headersFormatAdaptsForMxPlayerVsOtherPlayers() {
+        val request = ExternalPlayerPlaybackRequest(
+            sourceUrl = source,
+            title = "Movie",
+            sourceHeaders = linkedMapOf("User-Agent" to "Nuvio", "Referer" to "https://example.com"),
+        )
+        val mxBuilt = assertIs<ExternalPlayerIntentResult.Success>(
+            ExternalPlayerPlatform.buildIntent(request, "pkg:com.mxtech.videoplayer.pro"),
+        )
+        val mxHeaders = assertNotNull(assertIs<Intent>(mxBuilt.intent).getStringArrayExtra("headers"))
+        assertContentEquals(arrayOf("User-Agent", "Nuvio", "Referer", "https://example.com"), mxHeaders)
+
+        val vlcBuilt = assertIs<ExternalPlayerIntentResult.Success>(
+            ExternalPlayerPlatform.buildIntent(request, "pkg:org.videolan.vlc"),
+        )
+        val vlcHeaders = assertNotNull(assertIs<Intent>(vlcBuilt.intent).getStringArrayExtra("headers"))
+        assertContentEquals(arrayOf("User-Agent: Nuvio", "Referer: https://example.com"), vlcHeaders)
+    }
+
+    private fun registerVideoPlayerActivity(context: Context, packageName: String, appLabel: String) {
+        val shadowPm = shadowOf(context.packageManager)
+        val resolveInfo = ResolveInfo().apply {
+            activityInfo = ActivityInfo().apply {
+                this.packageName = packageName
+                this.name = "$packageName.PlayerActivity"
+                this.exported = true
+                this.applicationInfo = ApplicationInfo().apply {
+                    this.packageName = packageName
+                    this.nonLocalizedLabel = appLabel
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_VIEW).apply {
+            addCategory(Intent.CATEGORY_DEFAULT)
+            addDataScheme("https")
+            addDataScheme("http")
+            addDataType("video/*")
+        }
+        shadowPm.addActivityIfNotPresent(android.content.ComponentName(packageName, "$packageName.PlayerActivity"))
+        shadowPm.addIntentFilterForActivity(
+            android.content.ComponentName(packageName, "$packageName.PlayerActivity"),
+            filter,
+        )
+        shadowPm.addResolveInfoForIntent(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(android.net.Uri.parse("https://cdn.example/live/master.m3u8"), "video/*")
+                addCategory(Intent.CATEGORY_DEFAULT)
+                setPackage(packageName)
+            },
+            resolveInfo,
+        )
+        shadowPm.addResolveInfoForIntent(
+            Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(android.net.Uri.parse("https://cdn.example/stream.mpd"), "video/*")
+                addCategory(Intent.CATEGORY_DEFAULT)
+            },
+            resolveInfo,
+        )
     }
 
     private fun infuseResult(

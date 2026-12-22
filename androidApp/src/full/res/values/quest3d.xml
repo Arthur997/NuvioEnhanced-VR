@@ -7,32 +7,41 @@
     <item name="quest3d_video_panel_over_under" type="id" />
     <item name="quest3d_video_panel_side_by_side_flat" type="id" />
     <item name="quest3d_video_panel_over_under_flat" type="id" />
+    <item name="quest3d_video_panel_direct_mono" type="id" />
+    <item name="quest3d_video_panel_direct_side_by_side" type="id" />
+    <item name="quest3d_video_panel_direct_over_under" type="id" />
+    <item name="quest3d_video_panel_direct_side_by_side_flat" type="id" />
+    <item name="quest3d_video_panel_direct_over_under_flat" type="id" />
     <item name="quest3d_video_panel_side_by_side_swapped" type="id" />
     <item name="quest3d_video_panel_over_under_swapped" type="id" />
     <item name="quest3d_app_panel" type="id" />
-    <item name="quest3d_options_panel" type="id" />
-    <item name="quest3d_options_button_panel" type="id" />
     <item name="quest3d_overlay_panel" type="id" />
+    <item name="quest3d_window_bar_panel" type="id" />
 
     <string name="quest3d_surroundings_title">Surroundings</string>
     <string name="quest3d_surroundings_cinema">Cinema</string>
+    <string name="quest3d_surroundings_loft">Loft</string>
+    <string name="quest3d_surroundings_void">Void</string>
     <string name="quest3d_surroundings_passthrough">My room (passthrough)</string>
 
     <string name="quest3d_format_title">Picture format</string>
 
-    <string name="quest3d_floating_size_title">Floating screen size</string>
+    <string name="quest3d_floating_size_title">Window size</string>
     <string name="quest3d_floating_size_small">Small</string>
     <string name="quest3d_floating_size_medium">Medium</string>
     <string name="quest3d_floating_size_large">Large</string>
     <string name="quest3d_floating_size_huge">Huge</string>
 
-    <string name="quest3d_floating_distance_title">Floating screen distance</string>
+    <string name="quest3d_floating_distance_title">Window distance</string>
     <string name="quest3d_floating_distance_near">Near</string>
     <string name="quest3d_floating_distance_middle">Middle</string>
     <string name="quest3d_floating_distance_far">Far</string>
 
-    <string name="quest3d_floating_position_title">Floating screen position</string>
+    <string name="quest3d_floating_position_title">Window position</string>
     <string name="quest3d_floating_position_ahead">Bring it in front of me</string>
+    <string name="quest3d_window_bar_options">Room and window options</string>
+    <string name="quest3d_window_bar_recenter">Bring window in front of me</string>
+    <string name="quest3d_window_bar_close">Close Nuvio</string>
 
     <string name="quest3d_source_never_started">This file could not be read. Go back and choose another source.</string>
 
@@ -50,10 +59,9 @@
     <string name="quest3d_source_not_decodable">The headset cannot decode this film. Go back and choose another source, one without Dolby Vision.</string>
 
     <string name="quest3d_seat_title">Seat</string>
-    <string name="quest3d_seat_front">Front row</string>
-    <string name="quest3d_seat_middle">Middle row</string>
-    <string name="quest3d_seat_back">Back row</string>
-    <string name="quest3d_seat_screen_only">Screen only</string>
+    <string name="quest3d_seat_front">Front</string>
+    <string name="quest3d_seat_middle">Middle</string>
+    <string name="quest3d_seat_back">Back</string>
 
     <string name="quest3d_house_light_title">Room lights</string>
     <string name="quest3d_house_light_off">Off</string>
@@ -65,4 +73,38 @@
     <string name="quest3d_screen_glow_title">Light from the screen</string>
     <string name="quest3d_screen_glow_on">On</string>
     <string name="quest3d_screen_glow_off">Off</string>
+    <string name="quest3d_screen_glow_intensity_title">Screen light intensity</string>
+    <string name="quest3d_screen_glow_intensity_hint">How strongly the film lights walls and seats.</string>
+    <string name="quest3d_surroundings_hint">Where you watch.</string>
+    <string name="quest3d_format_hint">How the film is packed. Change it if you see the picture twice.</string>
+    <string name="quest3d_eyes_hint">Swap them if near things look far away.</string>
+    <string name="quest3d_subtitle_depth_hint">How far in front of the screen they appear.</string>
+    <string name="quest3d_seat_hint">How far from the screen you sit.</string>
+    <string name="quest3d_house_light_hint">How bright the room is.</string>
+    <string name="quest3d_screen_glow_hint">The walls take on the colours of the film.</string>
+
+    <string name="quest3d_screen_shape_title">Screen shape</string>
+    <string name="quest3d_screen_shape_hint">Curved wraps the picture around your view.</string>
+    <string name="quest3d_screen_shape_flat">Flat</string>
+    <string name="quest3d_screen_shape_curved">Curved</string>
+
+    <string name="quest3d_passthrough_dim_title">Room dimming</string>
+    <string name="quest3d_passthrough_dim_hint">Darkens your real room around the screen.</string>
+    <string name="quest3d_passthrough_dim_off">Off</string>
+
+    <string name="quest3d_auto_dim_lights_title">Dim lights on play</string>
+    <string name="quest3d_auto_dim_lights_hint">Fades room lights down when the film starts and back up on pause.</string>
+
+    <string name="quest3d_ui_scale_title">Interface size</string>
+    <string name="quest3d_ui_scale_hint">Makes menus and controls larger for easier pointing.</string>
+    <string name="quest3d_ui_scale_default">Default (100%)</string>
+    <string name="quest3d_ui_scale_large">Large (115%)</string>
+
+    <string name="quest3d_dialogue_boost_title">Voice clarity (Dialogue)</string>
+    <string name="quest3d_dialogue_boost_hint">Boosts the center channel (+4.5 dB) in 5.1/7.1 tracks.</string>
+    <string name="quest3d_dialogue_boost_normal">Normal</string>
+    <string name="quest3d_dialogue_boost_boosted">Boosted</string>
+
+    <string name="quest3d_seat_height_title">Seat height</string>
+    <string name="quest3d_seat_height_hint">Raises or lowers your eye level in the room.</string>
 </resources>

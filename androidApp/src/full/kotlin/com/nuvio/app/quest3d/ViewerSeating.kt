@@ -36,6 +36,7 @@ internal class ViewerSeating(private val scene: Scene) {
     private var eyePoint = Vector3(0f)
     private var stepsLeft = 0
     private var framesToWait = 0
+    private var hasSeated = false
 
     // Which way a positive turn of the room goes is learnt from the first turn made.
     private var turnDirection = 1f
@@ -44,8 +45,22 @@ internal class ViewerSeating(private val scene: Scene) {
     /** True until the viewer has been put in the seat asked for. */
     val isSettling: Boolean get() = stepsLeft > 0
 
-    /** Asks for the viewer's eyes to be put at [eyePoint], looking at the screen, once the head is tracked. */
-    fun seatAt(eyePoint: Vector3) {
+    /**
+     * Puts the viewer's eyes at [eyePoint]. When [realignYaw] is true (initial launch or explicit
+     * recenter), also rotates the room so the screen sits straight ahead of the current gaze.
+     * When [realignYaw] is false (switching rooms, seats, or seat height), keeps the current yaw
+     * locked so turning the head toward the options menu never shifts the screen off-centre.
+     */
+    fun seatAt(eyePoint: Vector3, realignYaw: Boolean = true) {
+        if (!realignYaw && hasSeated) {
+            val delta = eyePoint.minus(this.eyePoint)
+            this.eyePoint = eyePoint
+            stepsLeft = 0
+            framesToWait = 0
+            facingErrorBeforeLastTurn = null
+            moveRoom(origin.plus(delta), yawDegrees)
+            return
+        }
         this.eyePoint = eyePoint
         stepsLeft = MOST_STEPS
         framesToWait = 0
@@ -76,6 +91,7 @@ internal class ViewerSeating(private val scene: Scene) {
         }
         // Facing the screen: what is left is to slide the room until the head is over the seat.
         moveRoom(origin.plus(eyePoint.minus(head.t)), yawDegrees)
+        hasSeated = true
         stepsLeft = 0
     }
 

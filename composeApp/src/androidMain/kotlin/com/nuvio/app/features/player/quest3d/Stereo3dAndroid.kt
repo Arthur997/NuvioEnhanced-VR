@@ -5,6 +5,7 @@ import android.content.Intent
 import android.graphics.Color
 import android.graphics.Outline
 import android.graphics.drawable.ColorDrawable
+import android.net.Uri
 import android.os.Build
 import android.view.Surface
 import android.view.View
@@ -19,13 +20,18 @@ import androidx.activity.result.contract.ActivityResultContract
 import androidx.core.app.ActivityOptionsCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntSize
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import androidx.navigation3.runtime.NavBackStack
@@ -33,14 +39,17 @@ import androidx.navigation3.runtime.NavKey
 import com.nuvio.app.AppEnvironment
 import com.nuvio.app.PlayerDestination
 import com.nuvio.app.features.player.AndroidPlaybackEngine
-import com.nuvio.app.features.player.CinemaOptionsButton
-import com.nuvio.app.features.player.CinemaOptionsCard
-import com.nuvio.app.features.player.ImmersiveOptionGroup
+import com.nuvio.app.features.player.LocalStereo3dBackDispatcher
 import com.nuvio.app.features.player.LocalStereo3dImmersiveScreen
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.Stereo3d
 import com.nuvio.app.features.player.Stereo3dImmersiveScreen
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PlayerRoute
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.external_player_failed
+import nuvio.composeapp.generated.resources.external_player_not_configured
+import org.jetbrains.compose.resources.stringResource
 
 /*
  * Android side of the Quest 3D hook. The immersive Activity itself lives in the app module,
@@ -53,11 +62,14 @@ private const val IMMERSIVE_ACTIVITY_CLASS = "com.nuvio.app.quest3d.Quest3dActiv
 // Horizon OS does not declare the generic android.hardware.vr.headtracking feature.
 private const val HEADSET_FEATURE = "oculus.hardware.standalone_vr"
 
-// The same rounding as the options card next to it.
+// The rounding of the larger cards of the app itself.
 private const val APP_PANEL_CORNER_RADIUS_DP = 28f
 
 /** The stereo panel surface the player must render video into. Null outside the immersive screen. */
 internal val LocalStereoVideoSurface = staticCompositionLocalOf<Surface?> { null }
+
+/** The pixel dimensions of [LocalStereoVideoSurface] (e.g. 1920x1080 Mono, 3840x1080 SBS). */
+internal val LocalStereoVideoSurfaceSize = staticCompositionLocalOf<IntSize?> { null }
 
 object Stereo3dAndroid {
     /**
@@ -71,7 +83,15 @@ object Stereo3dAndroid {
         val hasCinema = packageManager.hasSystemFeature(HEADSET_FEATURE) &&
             immersiveIntent.resolveActivity(packageManager) != null
         if (!hasCinema) return false
-        activity.startActivity(immersiveIntent.setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        immersiveIntent.setAction(Intent.ACTION_MAIN).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        // Forward any deep link or OAuth callback (from LinkActivity or a browser redirect) so it
+        // is not dropped when MainActivity steps aside for the immersive screen.
+        val incomingLink = activity.intent?.dataString
+            ?: activity.intent?.getStringExtra(com.nuvio.app.LinkActivity.EXTRA_LINK)
+        if (!incomingLink.isNullOrBlank()) {
+            immersiveIntent.putExtra(com.nuvio.app.LinkActivity.EXTRA_LINK, incomingLink)
+        }
+        activity.startActivity(immersiveIntent)
         activity.finish()
         return true
     }
@@ -110,28 +130,17 @@ object Stereo3dAndroid {
     }
 }
 
-/** The cinema options, for the panel shown next to the app while browsing. */
-@Composable
-fun Quest3dOptionsHost(groups: List<ImmersiveOptionGroup>) {
-    AppEnvironment(drawAppBackground = false) {
-        CinemaOptionsCard(groups)
-    }
-}
-
-/** The button that shows and hides the cinema options, on a small panel next to the app. */
-@Composable
-fun Quest3dOptionsButtonHost(isOpen: Boolean, onToggle: () -> Unit) {
-    AppEnvironment(drawAppBackground = false) {
-        CinemaOptionsButton(isOpen = isOpen, onClick = onToggle)
-    }
-}
-
 /**
  * The regular player screen for [launchId], drawn over the stereo video panel. Shows nothing
  * until [videoSurface] exists, so the player never starts on its own in-window surface.
  */
 @Composable
-fun Quest3dPlayerHost(launchId: Long, videoSurface: Surface?, immersiveScreen: Stereo3dImmersiveScreen) {
+fun Quest3dPlayerHost(
+    launchId: Long,
+    videoSurface: Surface?,
+    immersiveScreen: Stereo3dImmersiveScreen,
+    videoSurfaceSize: IntSize? = null,
+) {
     if (videoSurface == null) {
         Box(Modifier.fillMaxSize())
         return
@@ -143,9 +152,30 @@ fun Quest3dPlayerHost(launchId: Long, videoSurface: Surface?, immersiveScreen: S
     }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val backOwner = remember(lifecycle) { DetachedBackOwner(lifecycle) }
+    val dispatchBack = remember(backOwner) {
+        {
+            if (backOwner.onBackPressedDispatcher.hasEnabledCallbacks()) {
+                backOwner.onBackPressedDispatcher.onBackPressed()
+                true
+            } else {
+                false
+            }
+        }
+    }
+    val baseDensity = LocalDensity.current
+    val uiScale = if (Stereo3d.cinema != null) Stereo3d.uiScaleFactor else 1f
+    val effectiveDensity = remember(baseDensity, uiScale) {
+        Density(baseDensity.density * uiScale, baseDensity.fontScale)
+    }
+    val playerSettings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
+    val externalPlayerNotConfiguredText = stringResource(Res.string.external_player_not_configured)
+    val externalPlayerFailedText = stringResource(Res.string.external_player_failed)
     CompositionLocalProvider(
+        LocalDensity provides effectiveDensity,
         LocalStereoVideoSurface provides videoSurface,
+        LocalStereoVideoSurfaceSize provides videoSurfaceSize,
         LocalStereo3dImmersiveScreen provides immersiveScreen,
+        LocalStereo3dBackDispatcher provides dispatchBack,
         LocalOnBackPressedDispatcherOwner provides backOwner,
         LocalActivityResultRegistryOwner provides InertActivityResults,
     ) {
@@ -153,16 +183,35 @@ fun Quest3dPlayerHost(launchId: Long, videoSurface: Surface?, immersiveScreen: S
             PlayerDestination(
                 route = route,
                 navController = navigator,
-                externalPlayerId = null,
-                externalPlayerNotConfiguredText = "",
-                externalPlayerFailedText = "",
+                externalPlayerId = playerSettings.externalPlayerId,
+                externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
+                externalPlayerFailedText = externalPlayerFailedText,
                 onExternalPlayerLaunch = {},
-                launchExternalPlayer = { false },
-                openExternalStreamUrl = { false },
+                launchExternalPlayer = { intentResult ->
+                    val intent = intentResult.intent as? Intent ?: return@PlayerDestination false
+                    val launched = Stereo3d.cinema?.launchExternalActivity(intent) == true
+                    if (launched && !intent.isLocalLoopbackStream()) {
+                        // Close our 3D cinema player so ExoPlayer releases audio/video cleanly;
+                        // localhost P2P/Usenet streams keep their local server alive while paused.
+                        immersiveScreen.exit()
+                    }
+                    launched
+                },
+                openExternalStreamUrl = { url ->
+                    val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                        addCategory(Intent.CATEGORY_DEFAULT)
+                    }
+                    Stereo3d.cinema?.launchExternalActivity(viewIntent) == true
+                },
                 onOpenPartyMedia = {},
             )
         }
     }
+}
+
+private fun Intent.isLocalLoopbackStream(): Boolean {
+    val host = data?.host?.lowercase() ?: return false
+    return host == "127.0.0.1" || host == "localhost" || host == "::1"
 }
 
 /*
@@ -187,9 +236,8 @@ private object InertActivityResults : ActivityResultRegistryOwner {
     }
 }
 
-/** Only ExoPlayer can render to the stereo panel surface, so 3D overrides the engine choice. */
-internal fun AndroidPlaybackEngine.forStereoOutput(stereoSurface: Surface?): AndroidPlaybackEngine =
-    if (stereoSurface != null) AndroidPlaybackEngine.ExoPlayer else this
+/** Both ExoPlayer and Libmpv can render to the stereo panel surface on Quest. */
+internal fun AndroidPlaybackEngine.forStereoOutput(stereoSurface: Surface?): AndroidPlaybackEngine = this
 
 /**
  * Sends the video to the stereo panel instead of this view. The view stays for subtitles, but

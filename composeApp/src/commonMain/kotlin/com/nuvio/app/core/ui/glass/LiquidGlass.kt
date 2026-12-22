@@ -62,7 +62,8 @@ object LiquidGlassSettings {
         get() = userChoice ?: !glassUiActive
 }
 
-fun isLiquidGlassAvailable(): Boolean = isRenderEffectSupported()
+fun isLiquidGlassAvailable(): Boolean =
+    com.nuvio.app.features.player.Stereo3d.cinema == null && isRenderEffectSupported()
 
 fun isLiquidGlassSupported(): Boolean = LiquidGlassSettings.enabled && isLiquidGlassAvailable()
 
@@ -162,6 +163,7 @@ private class NuvioBackdropSourceNode(
 
     override fun ContentDrawScope.draw() {
         drawContent()
+        if (!isLiquidGlassAvailable()) return
         val nodeDensity = requireDensity()
         val contentScope = this
         backdrop.graphicsLayer.record {

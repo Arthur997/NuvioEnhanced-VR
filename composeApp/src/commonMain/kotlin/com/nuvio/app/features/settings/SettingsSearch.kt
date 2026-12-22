@@ -493,13 +493,16 @@ internal fun settingsSearchEntries(
             section = stringResource(Res.string.settings_appearance_nav_bar_style),
         )
     }
-    addRow(
-        page = SettingsPage.Appearance,
-        key = "app-icon",
-        title = stringResource(Res.string.settings_appearance_app_icon),
-        pageLabel = appearancePage,
-        section = stringResource(Res.string.settings_appearance_section_display),
-    )
+    val isHeadset = com.nuvio.app.features.player.Stereo3d.cinema != null
+    if (!isHeadset) {
+        addRow(
+            page = SettingsPage.Appearance,
+            key = "app-icon",
+            title = stringResource(Res.string.settings_appearance_app_icon),
+            pageLabel = appearancePage,
+            section = stringResource(Res.string.settings_appearance_section_display),
+        )
+    }
     if (!isIos) {
         addRow(
             page = SettingsPage.Layout,
@@ -718,37 +721,37 @@ internal fun settingsSearchEntries(
                 stringResource(Res.string.settings_playback_external_player_app),
                 page = SettingsPage.PlaybackPlayer,
             ) else null,
-            PlaybackSearchRow(
+            if (!isHeadset) PlaybackSearchRow(
                 "hold-to-speed",
                 stringResource(Res.string.settings_playback_hold_to_speed),
                 stringResource(Res.string.settings_playback_hold_to_speed_description),
-            ),
+            ) else null,
             PlaybackSearchRow(
                 "seek-preview",
                 stringResource(Res.string.settings_playback_seek_preview),
                 stringResource(Res.string.settings_playback_seek_preview_description),
             ),
-            PlaybackSearchRow(
+            if (!isHeadset) PlaybackSearchRow(
                 "touch-gestures",
                 stringResource(Res.string.settings_playback_touch_gestures),
                 stringResource(Res.string.settings_playback_touch_gestures_description),
-            ),
-            PlaybackSearchRow(
+            ) else null,
+            if (!isHeadset) PlaybackSearchRow(
                 "swipe-to-seek",
                 stringResource(Res.string.settings_playback_swipe_to_seek),
                 stringResource(Res.string.settings_playback_swipe_to_seek_description),
-            ),
+            ) else null,
             PlaybackSearchRow(
                 "movie-recommendations",
                 stringResource(Res.string.settings_playback_movie_recommendations),
                 stringResource(Res.string.settings_playback_movie_recommendations_description),
             ),
-            PlaybackSearchRow(
+            if (!isHeadset) PlaybackSearchRow(
                 "remember-brightness",
                 stringResource(Res.string.settings_playback_remember_brightness),
                 stringResource(Res.string.settings_playback_remember_brightness_description),
-            ),
-            PlaybackSearchRow("hold-speed", stringResource(Res.string.settings_playback_hold_speed)),
+            ) else null,
+            if (!isHeadset) PlaybackSearchRow("hold-speed", stringResource(Res.string.settings_playback_hold_speed)) else null,
             PlaybackSearchRow("exo-chapters", stringResource(Res.string.settings_playback_exo_chapters), stringResource(Res.string.settings_playback_exo_chapters_description)),
             PlaybackSearchRow("chapter-title", stringResource(Res.string.settings_playback_chapter_title), stringResource(Res.string.settings_playback_chapter_title_description)),
         ),

@@ -16,7 +16,15 @@ import java.net.URI
 
 private const val AndroidSystemPlayerId = "android_system"
 private const val AndroidPackagePlayerPrefix = "pkg:"
-private val VideoProbeUris = listOf("https://example.com/video.mp4", "content://media/external/video/media/1")
+private val VideoProbeUris = listOf(
+    "https://example.com/video.mp4",
+    "http://example.com/video.mp4",
+    "content://media/external/video/media/1",
+)
+private val MxPlayerPackages = setOf(
+    "com.mxtech.videoplayer.ad",
+    "com.mxtech.videoplayer.pro",
+)
 
 internal actual object ExternalPlayerPlatform {
     private var appContext: Context? = null
@@ -40,18 +48,28 @@ internal actual object ExternalPlayerPlatform {
         val packageManager = context.packageManager
         val ownPackage = context.packageName
         val found = linkedMapOf<String, String>()
-        VideoProbeUris.forEach { probe ->
-            val probeIntent = Intent(Intent.ACTION_VIEW).apply {
+        val probeIntents = VideoProbeUris.map { probe ->
+            Intent(Intent.ACTION_VIEW).apply {
                 setDataAndType(Uri.parse(probe), "video/*")
                 addCategory(Intent.CATEGORY_DEFAULT)
             }
+        } + Intent(Intent.ACTION_VIEW).apply {
+            type = "video/*"
+            addCategory(Intent.CATEGORY_DEFAULT)
+        }
+        probeIntents.forEach { probeIntent ->
             val resolved = runCatching { packageManager.queryVideoActivities(probeIntent) }.getOrDefault(emptyList())
             resolved.forEach { info ->
-                val packageName = info.activityInfo?.packageName ?: return@forEach
-                if (packageName == ownPackage || packageName in found) return@forEach
-                val label = runCatching { info.loadLabel(packageManager).toString() }.getOrNull()
-                    ?.takeIf(String::isNotBlank) ?: packageName
-                found[packageName] = label
+                val activityInfo = info.activityInfo ?: return@forEach
+                if (!activityInfo.exported) return@forEach
+                val packageName = activityInfo.packageName ?: return@forEach
+                if (packageName == ownPackage || packageName == "android" || packageName in found) return@forEach
+                val appLabel = runCatching {
+                    activityInfo.applicationInfo?.let { packageManager.getApplicationLabel(it).toString() }
+                }.getOrNull()?.takeIf(String::isNotBlank)
+                val activityLabel = runCatching { info.loadLabel(packageManager).toString() }
+                    .getOrNull()?.takeIf(String::isNotBlank)
+                found[packageName] = appLabel ?: activityLabel ?: packageName
             }
         }
         return found.entries
@@ -67,14 +85,44 @@ internal actual object ExternalPlayerPlatform {
             queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
         }
 
-    private fun Intent.targetPlayer(context: Context, playerId: String?): Intent {
+    private fun Intent.resolveForPlayer(
+        context: Context,
+        uri: Uri,
+        playerId: String?,
+    ): Intent {
+        val packageManager = context.packageManager
         val packageName = playerId?.removePrefix(AndroidPackagePlayerPrefix)
             ?.takeIf { playerId.startsWith(AndroidPackagePlayerPrefix) && it.isNotBlank() }
-            ?: return this
-        val targeted = Intent(this).setPackage(packageName)
-        val canHandle = runCatching { context.packageManager.queryVideoActivities(targeted).isNotEmpty() }
-            .getOrDefault(false)
-        return if (canHandle) targeted else this
+
+        fun canHandle(candidate: Intent): Boolean =
+            runCatching { packageManager.queryVideoActivities(candidate).isNotEmpty() }.getOrDefault(false)
+
+        if (packageName != null) {
+            val withExactMime = Intent(this).setPackage(packageName)
+            if (canHandle(withExactMime)) return withExactMime
+
+            if (type != "video/*") {
+                val withGenericVideoMime = Intent(this).setPackage(packageName).apply {
+                    setDataAndType(uri, "video/*")
+                }
+                if (canHandle(withGenericVideoMime)) return withGenericVideoMime
+            }
+
+            // Some VR players (and web-capable players) only match ACTION_VIEW on http/https without a MIME type.
+            val withoutMime = Intent(this).setPackage(packageName).apply {
+                setDataAndType(uri, null)
+            }
+            if (canHandle(withoutMime)) return withoutMime
+        }
+
+        if (canHandle(this)) return this
+        if (type != "video/*") {
+            val genericFallback = Intent(this).apply {
+                setDataAndType(uri, "video/*")
+            }
+            if (canHandle(genericFallback)) return genericFallback
+        }
+        return this
     }
 
     actual fun open(
@@ -84,9 +132,11 @@ internal actual object ExternalPlayerPlatform {
         val context = appContext ?: return ExternalPlayerOpenResult.Failed
         val uri = request.sourceUrl.toExternalPlaybackUri(context)
             ?: return ExternalPlayerOpenResult.Failed
-        val intent = buildExternalPlayerIntent(context, request, uri).targetPlayer(context, playerId).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val intent = buildExternalPlayerIntent(context, request, uri, playerId)
+            .resolveForPlayer(context, uri, playerId)
+            .apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
 
         return try {
             context.startActivity(intent)
@@ -105,7 +155,8 @@ internal actual object ExternalPlayerPlatform {
         val context = appContext ?: return ExternalPlayerIntentResult.Failed
         val uri = request.sourceUrl.toExternalPlaybackUri(context)
             ?: return ExternalPlayerIntentResult.Failed
-        val intent = buildExternalPlayerIntent(context, request, uri).targetPlayer(context, playerId)
+        val intent = buildExternalPlayerIntent(context, request, uri, playerId)
+            .resolveForPlayer(context, uri, playerId)
         return ExternalPlayerIntentResult.Success(intent)
     }
 
@@ -113,7 +164,10 @@ internal actual object ExternalPlayerPlatform {
         context: Context,
         request: ExternalPlayerPlaybackRequest,
         uri: Uri,
+        playerId: String?,
     ): Intent = Intent(Intent.ACTION_VIEW).apply {
+        val targetPackage = playerId?.removePrefix(AndroidPackagePlayerPrefix)
+            ?.takeIf { playerId.startsWith(AndroidPackagePlayerPrefix) }
         setDataAndType(uri, request.sourceUrl.videoMimeType())
         addCategory(Intent.CATEGORY_DEFAULT)
         if (uri.scheme.equals("content", ignoreCase = true)) {
@@ -144,9 +198,16 @@ internal actual object ExternalPlayerPlatform {
 
         // Headers
         if (request.sourceHeaders.isNotEmpty()) {
-            val headerArray = request.sourceHeaders.entries
-                .map { "${it.key}: ${it.value}" }
-                .toTypedArray()
+            val headerArray = if (targetPackage in MxPlayerPackages) {
+                // MX Player expects alternating [key, value, key, value] pairs.
+                request.sourceHeaders.entries
+                    .flatMap { listOf(it.key, it.value) }
+                    .toTypedArray()
+            } else {
+                request.sourceHeaders.entries
+                    .map { "${it.key}: ${it.value}" }
+                    .toTypedArray()
+            }
             putExtra("headers", headerArray)
         }
 
@@ -155,22 +216,31 @@ internal actual object ExternalPlayerPlatform {
         if (!subtitles.isNullOrEmpty()) {
             val subtitleUris = subtitles.map { Uri.parse(it.url) }.toTypedArray()
             val subtitleNames = subtitles.map { it.name }.toTypedArray()
-            val subtitleFilenames = subtitles.map { "${it.lang}_${it.name}.srt" }.toTypedArray()
+            val subtitleFilenames = subtitles.map { sub ->
+                val ext = subtitleExtension(sub.url)
+                "${sub.lang}_${sub.name}.$ext"
+            }.toTypedArray()
 
             // Grant read permission for content:// URIs via ClipData.
             // FLAG_GRANT_READ_URI_PERMISSION only covers intent.data, not extras.
-            // Adding all subtitle URIs to ClipData ensures the receiving player
-            // gets read access to all of them.
-            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            val clipData = android.content.ClipData(
-                "subtitles",
-                arrayOf("application/x-subrip", "text/vtt"),
-                android.content.ClipData.Item(subtitleUris.first())
-            )
-            subtitleUris.drop(1).forEach { subtitleUri ->
-                clipData.addItem(android.content.ClipData.Item(subtitleUri))
+            // Adding all content:// URIs (and the video URI if content://) to ClipData ensures
+            // the receiving player gets read access to all of them.
+            val grantUris = buildList {
+                if (uri.scheme.equals("content", ignoreCase = true)) add(uri)
+                subtitleUris.filterTo(this) { it.scheme.equals("content", ignoreCase = true) }
             }
-            setClipData(clipData)
+            if (grantUris.isNotEmpty()) {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                val clipData = android.content.ClipData(
+                    "subtitles",
+                    arrayOf("application/x-subrip", "text/vtt"),
+                    android.content.ClipData.Item(grantUris.first()),
+                )
+                grantUris.drop(1).forEach { grantUri ->
+                    clipData.addItem(android.content.ClipData.Item(grantUri))
+                }
+                setClipData(clipData)
+            }
 
             // MX Player / mpv-android / Nova
             putExtra("subs", subtitleUris)
@@ -187,6 +257,18 @@ internal actual object ExternalPlayerPlatform {
 
             // Vimu Player
             putExtra("forcedsrt", subtitles.first().url)
+        }
+    }
+
+    private fun subtitleExtension(url: String): String {
+        val path = url.substringBefore('?').substringBefore('#').lowercase()
+        return when {
+            path.endsWith(".vtt") -> "vtt"
+            path.endsWith(".ass") -> "ass"
+            path.endsWith(".ssa") -> "ssa"
+            path.endsWith(".ttml") -> "ttml"
+            path.endsWith(".dfxp") -> "dfxp"
+            else -> "srt"
         }
     }
 

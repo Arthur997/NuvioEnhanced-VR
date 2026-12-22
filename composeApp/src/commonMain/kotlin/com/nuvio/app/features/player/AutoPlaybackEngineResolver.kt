@@ -23,6 +23,17 @@ internal fun resolveAutoPlaybackEngine(
         append(contentTitle.orEmpty())
     }
 
+    if (Stereo3d.cinema != null) {
+        // On Quest, standard SDR stays on ExoPlayer (lighter zero-copy Direct path), while Dolby
+        // Vision routes to Libmpv for GPU BT.2446a -> SDR tone-mapping instead of failing on the
+        // headset's unavailable DV decoder service.
+        return if (DOLBY_VISION_REGEX.containsMatchIn(streamMetadataText)) {
+            AndroidPlaybackEngine.Libmpv
+        } else {
+            AndroidPlaybackEngine.ExoPlayer
+        }
+    }
+
     // HDR / Dolby Vision takes precedence: libmpv would improperly tonemap it to SDR.
     if (HDR_OR_DOLBY_VISION_REGEX.containsMatchIn(streamMetadataText)) {
         return AndroidPlaybackEngine.ExoPlayer
@@ -49,6 +60,7 @@ internal fun isAnimeContent(
 }
 
 private val HDR_OR_DOLBY_VISION_REGEX = Regex("""(?i)\b(hdr|hdr10\+?|dv|dolby\s*vision)\b""")
+private val DOLBY_VISION_REGEX = Regex("""(?i)(^|[^a-z0-9])(dv|dovi|dolby[\s._-]*vision)([^a-z0-9]|$)""")
 
 // TMDB enrichment rewrites `country` as comma-joined ISO codes ("US, GB"), addon metadata as
 // full names ("Japan") — match whole comma-separated tokens.

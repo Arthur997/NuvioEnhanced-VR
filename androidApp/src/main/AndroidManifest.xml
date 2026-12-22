@@ -16,12 +16,46 @@
     <queries>
         <intent>
             <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" android:scheme="http" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" android:scheme="https" />
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW" />
             <data android:mimeType="video/*" android:scheme="content" />
         </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="video/*" android:scheme="file" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/x-mpegURL" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <data android:mimeType="application/dash+xml" />
+        </intent>
+        <!-- Popular Meta Quest VR & Android video players (Android 11+ package visibility) -->
+        <package android:name="cn.vr4p.oculus4xvrplayerov" />
+        <package android:name="xyz.skybox.player.ovr" />
+        <package android:name="com.rockvr.moonplayer" />
+        <package android:name="com.DeoVR.DeoVR" />
+        <package android:name="com.bigscreenvr.bigscreen" />
+        <package android:name="org.videolan.vlc" />
+        <package android:name="is.xyz.mpv" />
+        <package android:name="com.mxtech.videoplayer.ad" />
+        <package android:name="com.mxtech.videoplayer.pro" />
+        <package android:name="org.courville.nova" />
+        <package android:name="com.brouken.player" />
+        <package android:name="net.gtvbox.videoplayer" />
+        <package android:name="org.xbmc.kodi" />
     </queries>
 
     <application

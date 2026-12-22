@@ -1,16 +1,21 @@
 package com.nuvio.app.quest3d
 
+import android.app.ActivityOptions
 import android.content.Intent
 import android.media.MediaPlayer
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
+import android.view.Display
 import android.view.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.IntSize
 import com.meta.spatial.compose.ComposeFeature
 import com.meta.spatial.compose.composePanel
 import com.meta.spatial.core.Entity
@@ -21,15 +26,22 @@ import com.meta.spatial.core.SystemBase
 import com.meta.spatial.core.Vector2
 import com.meta.spatial.core.Vector3
 import com.meta.spatial.core.Vector4
+import com.meta.spatial.isdk.IsdkCurvedPanel
+import com.meta.spatial.isdk.IsdkGrabMovementType
+import com.meta.spatial.isdk.IsdkGrabbable
 import com.meta.spatial.isdk.IsdkPanelResize
 import com.meta.spatial.isdk.IsdkSystem
 import com.meta.spatial.isdk.ResizeMode
 import com.meta.spatial.runtime.AddressMode
 import com.meta.spatial.runtime.ButtonBits
 import com.meta.spatial.runtime.LayerConfig
+import com.meta.spatial.runtime.LayerFilters
+import com.meta.spatial.runtime.PanelSceneObject
+import com.meta.spatial.runtime.PanelShapeType
 import com.meta.spatial.runtime.ReferenceSpace
 import com.meta.spatial.runtime.SamplerConfig
 import com.meta.spatial.runtime.SceneObject
+import com.meta.spatial.runtime.SceneTexture
 import com.meta.spatial.runtime.StereoMode
 import com.meta.spatial.toolkit.AppSystemActivity
 import com.meta.spatial.toolkit.Controller
@@ -58,14 +70,14 @@ import com.meta.spatial.vr.VRFeature
 import com.nuvio.android.R
 import com.nuvio.app.MainActivity
 import com.nuvio.app.features.player.ImmersiveOptionGroup
+import com.nuvio.app.features.player.ImmersiveSliderOption
 import com.nuvio.app.features.player.Stereo3d
 import com.nuvio.app.features.player.Stereo3dCinema
 import com.nuvio.app.features.player.Stereo3dImmersiveScreen
 import com.nuvio.app.features.player.StereoLayout
-import com.nuvio.app.features.player.quest3d.Quest3dOptionsButtonHost
-import com.nuvio.app.features.player.quest3d.Quest3dOptionsHost
 import com.nuvio.app.features.player.quest3d.Quest3dPlayerHost
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private const val TAG = "Quest3d"
 
@@ -74,6 +86,19 @@ private const val VIDEO_LAYER_Z_INDEX = -1
 
 // The pointer reaches 5 m by default, short of a screen that is up to 15 m from the back row.
 private const val POINTER_REACH_METERS = 40f
+private const val POINTER_HIDDEN_REACH_METERS = 0.05f
+private const val POINTER_IDLE_HIDE_MS = 3_000L
+private const val POINTER_MOVE_THRESHOLD_METERS = 0.005f
+// cos(0.5 deg) ~= 0.999962 -> detects ~1 degree of controller rotation.
+private const val POINTER_ROTATION_DOT_THRESHOLD = 0.99996f
+
+// Curved cylinder screen ratio (radius = width * 1.45) and concentric overlay offset (3 cm closer).
+private const val CURVED_SCREEN_RADIUS_FACTOR = 1.45f
+private const val CURVED_OVERLAY_RADIUS_DELTA_METERS = 0.03f
+
+// Smooth cinema house-light fade durations when film plays vs pauses.
+private const val HOUSE_LIGHT_FADE_DOWN_SECONDS = 1.2f
+private const val HOUSE_LIGHT_FADE_UP_SECONDS = 0.6f
 
 /**
  * How the video screen is built. The room light needs a screen whose picture can be read back,
@@ -104,15 +129,6 @@ internal enum class VideoScreen(val isReadable: Boolean, val mipLevels: Int) {
 private const val PANEL_LAYOUT_WIDTH_DP = 1152f
 private const val PANEL_LAYOUT_HEIGHT_DP = 648f
 
-// The options panel is as tall as the floating screen and keeps its scale: 720 dp over its height.
-private const val OPTIONS_PANEL_WIDTH_PER_HEIGHT = 0.55f
-private const val OPTIONS_PANEL_LAYOUT_WIDTH_DP = PANEL_LAYOUT_HEIGHT_DP * OPTIONS_PANEL_WIDTH_PER_HEIGHT
-private const val OPTIONS_PANEL_GAP_PER_HEIGHT = 0.055f
-
-// The round button that opens the options, at the top of the gap between the app and them.
-private const val OPTIONS_BUTTON_SIZE_PER_HEIGHT = 0.11f
-private const val OPTIONS_BUTTON_LAYOUT_DP = PANEL_LAYOUT_HEIGHT_DP * OPTIONS_BUTTON_SIZE_PER_HEIGHT
-
 // A hidden panel is also moved out of the way, so the pointer cannot land on it.
 private val PARKED_POSITION = Vector3(0f, -100f, 0f)
 
@@ -123,9 +139,6 @@ private const val VIDEO_PANEL_RELEASE_DELAY_MS = 1_000L
 private const val SMALLEST_RESIZE_METERS = 0.005f
 
 private const val PREVIEW_FRAME_RATE_DELAY_MS = 6_000L
-
-// One push of a thumbstick, the same step as the buttons of the player.
-private const val THUMBSTICK_SEEK_MS = 10_000L
 
 // 16:9, until the film reports its real shape.
 private const val DEFAULT_PICTURE_ASPECT = 16f / 9f
@@ -140,10 +153,10 @@ private val LAYOUTS_WITH_TWO_PICTURES = listOf(StereoLayout.SideBySide, StereoLa
 private const val LAYOUT_PROBE_DELAY_MS = 8_000L
 
 /**
- * The immersive screen the whole app lives in on a headset. The app itself runs on a floating
- * panel; a film it starts is shown on a video panel, with the regular player UI on a
- * transparent panel in front of it. Both hang on the screen wall of a cinema room, or float in
- * the viewer's real room when passthrough is chosen.
+ * The immersive screen the whole app lives in on a headset. The app itself runs on a panel; a
+ * film it starts is shown on a video panel in its place, with the regular player UI on a
+ * transparent panel in front of it. All of them hang on the screen wall of the room chosen, or
+ * float in the viewer's real room when passthrough is.
  *
  * The video needs a panel of its own because an app window shows the same image to both eyes,
  * while a stereo panel can show each eye its own half of a 3D frame.
@@ -155,30 +168,36 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     private var playback by mutableStateOf<Playback?>(null)
     private var onPlaybackFinished: (() -> Unit)? = null
     private var videoSurface by mutableStateOf<Surface?>(null)
+    private var videoSurfaceSize by mutableStateOf<IntSize?>(null)
     private var pictureAspect = DEFAULT_PICTURE_ASPECT
 
     private var selectedSurroundings by mutableStateOf(Surroundings.Cinema)
     private var selectedSeat by mutableStateOf(CinemaSeat.Middle)
-    private var selectedHouseLight by mutableStateOf(HouseLight.Medium)
-    private var floatingWidthMeters by mutableStateOf(FloatingScreenSize.Medium.widthMeters)
+    private var houseLightPercent by mutableStateOf(HouseLight.Medium.sliderPercent)
+    private var displayedHouseLightPercent = HouseLight.Medium.sliderPercent
+    private var autoDimHouseLightsOnPlay by mutableStateOf(true)
+    private var houseLightManualOverrideDuringPlayback = false
+    private var floatingWidthMeters by mutableStateOf(FloatingScreenSize.Large.widthMeters)
     private var areEyesSwapped by mutableStateOf(false)
     private var subtitleDepth by mutableStateOf(SubtitleDepth.OnScreen)
+    private var screenCurved by mutableStateOf(false)
+    private var passthroughDimPercent by mutableStateOf(0f)
+    private var uiScaleLarge by mutableStateOf(false)
+    private var dialogueBoostEnabled by mutableStateOf(false)
+    private var seatHeightOffsetMeters by mutableStateOf(0f)
 
     private var videoPanelHasSwappedEyes = false
+    private var videoPanelIsReadable = false
 
     /** The video panel whose eyes have been swapped, so each one is only swapped once. */
     private var panelWithSwappedEyes: Entity? = null
 
     /** Set while a film that plays as flat is being checked for 3D packing. */
     private var layoutProbe: StereoLayoutProbe? = null
-    private var selectedFloatingDistance by mutableStateOf(FloatingScreenDistance.Far)
+    private var selectedFloatingDistance by mutableStateOf(FloatingScreenDistance.Middle)
     private var screenGlowEnabled by mutableStateOf(true)
+    private var screenGlowIntensity by mutableStateOf(DEFAULT_SCREEN_GLOW_INTENSITY)
 
-    /** While browsing, the options stay out of sight until their button is pressed. */
-    private var optionsAreOpen by mutableStateOf(false)
-
-    // The panel type is fixed once registered.
-    private var videoScreen = VideoScreen.Direct
     private var previewPlayer: MediaPlayer? = null
 
     /** Set when the screen was opened to look at the empty room, without the app. */
@@ -188,10 +207,13 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     private var videoPanelLayout = StereoLayout.SideBySide
     private var overlayPanelEntity: Entity? = null
     private var appPanelEntity: Entity? = null
-    private var optionsPanelEntity: Entity? = null
-    private var optionsButtonEntity: Entity? = null
     private var screenFrame: ScreenFrame? = null
+    private var floatingWindowChrome: FloatingWindowChrome? = null
+    private var passthroughDimmer: PassthroughDimmer? = null
     private var roomEntity: Entity? = null
+
+    /** The room whose model is loaded. Only one is at a time: each is some megabytes of textures. */
+    private var shownRoom: Room? = null
     private var lighting: CinemaLighting? = null
 
     /**
@@ -200,30 +222,166 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
      */
     private var floatingAnchor: Pose? = null
 
+    /** Optional free-placed anchor in Void (e.g. Bed Mode looking up at the ceiling). */
+    private var voidAnchor: Pose? = null
+    private var pendingVoidAnchorAhead = false
+
     private var viewerSeating: ViewerSeating? = null
 
     /** The seat the viewer was last put in. Null when the viewer must be put in a seat again. */
-    private var seatedIn: CinemaSeat? = null
+    private var seatedIn: Triple<Room, CinemaSeat, Float>? = null
     private var panelsAreGrabbable: Boolean? = null
-    private var screenGlow: ScreenGlow? = null
+    private val roomScreenLighting = RoomScreenLighting()
+    private var videoTextureFailureLogged = false
 
-    private val formatOptions by lazy {
-        ImmersiveOptionGroup(
-            title = getString(R.string.quest3d_format_title),
-            labels = StereoLayout.entries.map { it.label },
-            selectedIndex = { (playback?.layout ?: StereoLayout.Mono).ordinal },
-            onSelected = { index -> selectLayout(StereoLayout.entries[index]) },
-        )
-    }
+    private val controllerQuery = Query.where { has(Controller.id) }
+    private val lastControllerPoses = HashMap<Long, Pose>()
+    private var lastControllerActivityMs = 0L
+    private var pointersHidden = false
+    private var lastFrameTimeNs = 0L
+    private var lastControlsVisibleForDepth = false
+    private var ignoreFloatingReadbackFrames = 0
+    private val appliedPanelShapes = HashMap<Long, Pair<Boolean, Float>>()
 
-    /** The options that make sense with no film on the screen. */
-    private val roomOptionGroups: List<ImmersiveOptionGroup> by lazy {
+    /**
+     * Every setting of the screen. Each is shown only where it changes something: those of the
+     * film while one plays, those of the window in the real room, the others in a room of the app.
+     */
+    override val optionGroups: List<ImmersiveOptionGroup> by lazy {
+        val isWatching = { playback != null }
+        val isInRoom = { !isInRealRoom() }
+        val isInFurnishedRoom = { !isInRealRoom() && selectedSurroundings.room.modelUri != null }
+        val hasLightFromTheScreen = { !isInRealRoom() && selectedSurroundings.room.hasLightFromItsScreen }
+        val canPlaceAhead = { isInRealRoom() || selectedSurroundings == Surroundings.Void }
+        val isFreePlacementActive = { isInRealRoom() || (selectedSurroundings == Surroundings.Void && voidAnchor != null) }
         listOf(
             ImmersiveOptionGroup(
                 title = getString(R.string.quest3d_surroundings_title),
+                hint = getString(R.string.quest3d_surroundings_hint),
                 labels = Surroundings.entries.map { getString(it.labelRes) },
                 selectedIndex = { selectedSurroundings.ordinal },
                 onSelected = { index -> selectSurroundings(Surroundings.entries[index]) },
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_format_title),
+                hint = getString(R.string.quest3d_format_hint),
+                labels = StereoLayout.entries.map { it.label },
+                selectedIndex = { (playback?.layout ?: StereoLayout.Mono).ordinal },
+                onSelected = { index -> selectLayout(StereoLayout.entries[index]) },
+                isShown = isWatching,
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_eyes_title),
+                hint = getString(R.string.quest3d_eyes_hint),
+                labels = listOf(getString(R.string.quest3d_eyes_as_packed), getString(R.string.quest3d_eyes_swapped)),
+                selectedIndex = { if (areEyesSwapped) 1 else 0 },
+                onSelected = { index -> selectEyes(areSwapped = index == 1) },
+                isShown = { playback?.layout in LAYOUTS_WITH_TWO_PICTURES },
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_screen_shape_title),
+                hint = getString(R.string.quest3d_screen_shape_hint),
+                labels = listOf(
+                    getString(R.string.quest3d_screen_shape_flat),
+                    getString(R.string.quest3d_screen_shape_curved),
+                ),
+                selectedIndex = { if (screenCurved) 1 else 0 },
+                onSelected = { index -> selectScreenCurved(curved = index == 1) },
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_subtitle_depth_title),
+                hint = getString(R.string.quest3d_subtitle_depth_hint),
+                labels = SubtitleDepth.entries.map { getString(it.labelRes) },
+                selectedIndex = { subtitleDepth.ordinal },
+                onSelected = { index -> selectSubtitleDepth(SubtitleDepth.entries[index]) },
+                isShown = { isWatching() && isInRoom() },
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_seat_title),
+                hint = getString(R.string.quest3d_seat_hint),
+                labels = CinemaSeat.entries.map { getString(it.labelRes) },
+                selectedIndex = { seat().ordinal },
+                onSelected = { index -> selectSeat(CinemaSeat.entries[index]) },
+                isShown = isInRoom,
+                // A room with one place to sit shows the others, out of reach.
+                isEnabled = { index -> selectedSurroundings.room.has(CinemaSeat.entries[index]) },
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_seat_height_title),
+                hint = getString(R.string.quest3d_seat_height_hint),
+                isShown = isInRoom,
+                slider = ImmersiveSliderOption(
+                    value = { seatHeightOffsetMeters },
+                    onValueChange = ::selectSeatHeightOffset,
+                    valueRange = MIN_SEAT_HEIGHT_OFFSET_METERS..MAX_SEAT_HEIGHT_OFFSET_METERS,
+                    step = 0.05f,
+                    formatValue = { meters ->
+                        val cm = (meters * 100f).roundToInt()
+                        when {
+                            cm > 0 -> "+$cm cm"
+                            cm < 0 -> "$cm cm"
+                            else -> "0 cm"
+                        }
+                    },
+                ),
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_house_light_title),
+                hint = getString(R.string.quest3d_house_light_hint),
+                isShown = isInFurnishedRoom,
+                slider = ImmersiveSliderOption(
+                    value = { houseLightPercent },
+                    onValueChange = ::selectHouseLightPercent,
+                    valueRange = 0f..1f,
+                    step = 0.05f,
+                    formatValue = { percent ->
+                        val pct = (percent * 100f).roundToInt()
+                        if (pct <= 0) getString(R.string.quest3d_house_light_off) else "$pct%"
+                    },
+                ),
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_auto_dim_lights_title),
+                hint = getString(R.string.quest3d_auto_dim_lights_hint),
+                labels = listOf(getString(R.string.quest3d_screen_glow_on), getString(R.string.quest3d_screen_glow_off)),
+                selectedIndex = { if (autoDimHouseLightsOnPlay) 0 else 1 },
+                onSelected = { index -> selectAutoDimHouseLights(enabled = index == 0) },
+                isShown = isInFurnishedRoom,
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_screen_glow_title),
+                hint = getString(R.string.quest3d_screen_glow_hint),
+                labels = listOf(getString(R.string.quest3d_screen_glow_on), getString(R.string.quest3d_screen_glow_off)),
+                selectedIndex = { if (screenGlowEnabled) 0 else 1 },
+                onSelected = { index -> selectScreenGlow(enabled = index == 0) },
+                isShown = hasLightFromTheScreen,
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_screen_glow_intensity_title),
+                hint = getString(R.string.quest3d_screen_glow_intensity_hint),
+                isShown = { hasLightFromTheScreen() && screenGlowEnabled },
+                slider = ImmersiveSliderOption(
+                    value = { screenGlowIntensity },
+                    onValueChange = ::selectScreenGlowIntensity,
+                    valueRange = MIN_SCREEN_GLOW_INTENSITY..MAX_SCREEN_GLOW_INTENSITY,
+                    step = 0.10f,
+                    formatValue = { gain -> "${(gain * 100f).roundToInt()}%" },
+                ),
+            ),
+            ImmersiveOptionGroup(
+                title = getString(R.string.quest3d_passthrough_dim_title),
+                hint = getString(R.string.quest3d_passthrough_dim_hint),
+                isShown = ::isInRealRoom,
+                slider = ImmersiveSliderOption(
+                    value = { passthroughDimPercent },
+                    onValueChange = ::selectPassthroughDimPercent,
+                    valueRange = 0f..MAX_PASSTHROUGH_DIM_PERCENT,
+                    step = 0.05f,
+                    formatValue = { dim ->
+                        val pct = (dim * 100f).roundToInt()
+                        if (pct <= 0) getString(R.string.quest3d_passthrough_dim_off) else "$pct%"
+                    },
+                ),
             ),
             ImmersiveOptionGroup(
                 title = getString(R.string.quest3d_floating_size_title),
@@ -231,12 +389,14 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
                 // None is marked once a corner has been dragged to a size of the viewer's own.
                 selectedIndex = { FloatingScreenSize.entries.indexOfFirst { it.widthMeters == floatingWidthMeters } },
                 onSelected = { index -> selectFloatingSize(FloatingScreenSize.entries[index]) },
+                isShown = isFreePlacementActive,
             ),
             ImmersiveOptionGroup(
                 title = getString(R.string.quest3d_floating_distance_title),
                 labels = FloatingScreenDistance.entries.map { getString(it.labelRes) },
                 selectedIndex = { selectedFloatingDistance.ordinal },
                 onSelected = { index -> selectFloatingDistance(FloatingScreenDistance.entries[index]) },
+                isShown = isFreePlacementActive,
             ),
             ImmersiveOptionGroup(
                 title = getString(R.string.quest3d_floating_position_title),
@@ -244,49 +404,29 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
                 // An action, not a choice: nothing stays marked.
                 selectedIndex = { NO_SELECTION },
                 onSelected = { bringFloatingScreenAhead() },
+                isShown = canPlaceAhead,
             ),
             ImmersiveOptionGroup(
-                title = getString(R.string.quest3d_seat_title),
-                labels = CinemaSeat.entries.map { getString(it.labelRes) },
-                selectedIndex = { selectedSeat.ordinal },
-                onSelected = { index -> selectSeat(CinemaSeat.entries[index]) },
+                title = getString(R.string.quest3d_ui_scale_title),
+                hint = getString(R.string.quest3d_ui_scale_hint),
+                labels = listOf(
+                    getString(R.string.quest3d_ui_scale_default),
+                    getString(R.string.quest3d_ui_scale_large),
+                ),
+                selectedIndex = { if (uiScaleLarge) 1 else 0 },
+                onSelected = { index -> selectUiScaleLarge(large = index == 1) },
             ),
             ImmersiveOptionGroup(
-                title = getString(R.string.quest3d_house_light_title),
-                labels = HouseLight.entries.map { getString(it.labelRes) },
-                selectedIndex = { selectedHouseLight.ordinal },
-                onSelected = { index -> selectHouseLight(HouseLight.entries[index]) },
-            ),
-            ImmersiveOptionGroup(
-                title = getString(R.string.quest3d_screen_glow_title),
-                labels = listOf(getString(R.string.quest3d_screen_glow_on), getString(R.string.quest3d_screen_glow_off)),
-                selectedIndex = { if (screenGlowEnabled) 0 else 1 },
-                onSelected = { index -> selectScreenGlow(enabled = index == 0) },
+                title = getString(R.string.quest3d_dialogue_boost_title),
+                hint = getString(R.string.quest3d_dialogue_boost_hint),
+                labels = listOf(
+                    getString(R.string.quest3d_dialogue_boost_normal),
+                    getString(R.string.quest3d_dialogue_boost_boosted),
+                ),
+                selectedIndex = { if (dialogueBoostEnabled) 1 else 0 },
+                onSelected = { index -> selectDialogueBoost(enabled = index == 1) },
             ),
         )
-    }
-
-    /** The options that only make sense with a film on the screen. */
-    private val filmOptionGroups: List<ImmersiveOptionGroup> by lazy {
-        listOf(
-            formatOptions,
-            ImmersiveOptionGroup(
-                title = getString(R.string.quest3d_eyes_title),
-                labels = listOf(getString(R.string.quest3d_eyes_as_packed), getString(R.string.quest3d_eyes_swapped)),
-                selectedIndex = { if (areEyesSwapped) 1 else 0 },
-                onSelected = { index -> selectEyes(areSwapped = index == 1) },
-            ),
-            ImmersiveOptionGroup(
-                title = getString(R.string.quest3d_subtitle_depth_title),
-                labels = SubtitleDepth.entries.map { getString(it.labelRes) },
-                selectedIndex = { subtitleDepth.ordinal },
-                onSelected = { index -> selectSubtitleDepth(SubtitleDepth.entries[index]) },
-            ),
-        )
-    }
-
-    override val optionGroups: List<ImmersiveOptionGroup> by lazy {
-        roomOptionGroups.take(1) + filmOptionGroups + roomOptionGroups.drop(1)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -294,16 +434,27 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         roomPreview = intent.roomPreview()
         selectedSurroundings = roomPreview?.surroundings ?: preferences.surroundings
         selectedSeat = roomPreview?.seat ?: preferences.seat
-        selectedHouseLight = roomPreview?.houseLight ?: preferences.houseLight
-        floatingWidthMeters = roomPreview?.floatingScreenSize?.widthMeters ?: preferences.floatingScreenWidthMeters
+        houseLightPercent = roomPreview?.houseLight?.sliderPercent ?: preferences.houseLightPercent
+        displayedHouseLightPercent = houseLightPercent
+        autoDimHouseLightsOnPlay = preferences.autoDimHouseLightsOnPlay
+        floatingWidthMeters = (roomPreview?.floatingScreenSize?.widthMeters ?: preferences.floatingScreenWidthMeters)
+            .coerceIn(SMALLEST_FLOATING_SCREEN_WIDTH_METERS, LARGEST_FLOATING_SCREEN_WIDTH_METERS)
         selectedFloatingDistance = roomPreview?.floatingScreenDistance ?: preferences.floatingScreenDistance
-        screenGlowEnabled = preferences.screenGlowEnabled
+        screenGlowEnabled = if (roomPreview?.videoScreen?.isReadable == true) true else preferences.screenGlowEnabled
+        screenGlowIntensity = preferences.screenGlowIntensity
         subtitleDepth = roomPreview?.subtitleDepth ?: preferences.subtitleDepth
+        screenCurved = preferences.screenCurved
+        passthroughDimPercent = preferences.passthroughDimPercent
+        uiScaleLarge = preferences.uiScaleLarge
+        dialogueBoostEnabled = preferences.dialogueBoostEnabled
+        seatHeightOffsetMeters = preferences.seatHeightOffsetMeters
         areEyesSwapped = roomPreview?.areEyesSwapped ?: false
-        videoScreen = roomPreview?.videoScreen
-            ?: if (screenGlowEnabled) VideoScreen.ReadableLayer else VideoScreen.Direct
+        // Sync shared VR preferences before the app panel starts MainActivity.
+        Stereo3d.uiScaleFactor = if (uiScaleLarge) UI_SCALE_LARGE else UI_SCALE_DEFAULT
+        Stereo3d.dialogueBoostEnabled = dialogueBoostEnabled
         // Before the app panel starts the app, which looks this up to know where it is running.
         Stereo3d.cinema = this
+        forwardIncomingAppLink(intent)
         super.onCreate(savedInstanceState)
     }
 
@@ -312,43 +463,51 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         super.onNewIntent(intent)
         setIntent(intent)
         intent.roomPreview()?.let(::showPreview)
+        forwardIncomingAppLink(intent)
+    }
+
+    private fun forwardIncomingAppLink(intent: Intent?) {
+        val link = (intent?.dataString ?: intent?.getStringExtra(com.nuvio.app.LinkActivity.EXTRA_LINK))
+            ?.trim()
+            .orEmpty()
+        if (link.isNotBlank()) {
+            Stereo3d.deliverAppUrl(link)
+        }
     }
 
     override fun registerFeatures(): List<SpatialFeature> = listOf(VRFeature(this), ComposeFeature())
 
     override fun registerPanels(): List<PanelRegistration> =
-        StereoLayout.entries.map(::videoPanelRegistration) +
+        StereoLayout.entries.map(::directVideoPanelRegistration) +
+            StereoLayout.entries.map(::readableVideoPanelRegistration) +
             LAYOUTS_WITH_TWO_PICTURES.map(::swappedEyesPanelRegistration) +
             listOf(
                 overlayPanelRegistration(),
                 appPanelRegistration(),
-                optionsPanelRegistration(),
-                optionsButtonRegistration(),
             )
 
     override fun onSceneReady() {
         super.onSceneReady()
         scene.setReferenceSpace(ReferenceSpace.LOCAL_FLOOR)
         viewerSeating = ViewerSeating(scene)
+        lastControllerActivityMs = SystemClock.elapsedRealtime()
+        lastFrameTimeNs = SystemClock.elapsedRealtimeNanos()
         extendPointerReach()
         // A cinema seat does not move, and a thumbstick that walks the viewer away from it is a
         // way to get lost. The thumbsticks work the film instead.
         systemManager.tryFindSystem(LocomotionSystem::class)?.enableLocomotion(false)
 
-        // Not hittable: the room must never come between the pointer and the panels.
-        val roomMesh = Mesh(Uri.parse(CINEMA_ROOM_MODEL_URI), hittable = MeshCollision.NoCollision)
-        roomEntity = Entity.create(listOf(roomMesh, Transform(Pose(Vector3(0f)))))
         overlayPanelEntity = createPanelEntity(R.id.quest3d_overlay_panel)
         // The empty room is looked at without the app in the way.
         if (roomPreview == null) {
             appPanelEntity = createPanelEntity(R.id.quest3d_app_panel)
-            optionsPanelEntity = createPanelEntity(R.id.quest3d_options_panel)
-            optionsButtonEntity = createPanelEntity(R.id.quest3d_options_button_panel)
+            floatingWindowChrome = FloatingWindowChrome()
         }
+        passthroughDimmer = PassthroughDimmer(::sceneObjectOf)
 
-        lighting = CinemaLighting(scene).also { it.houseLight = selectedHouseLight }
+        lighting = CinemaLighting(scene).also { it.houseLightPercent = displayedHouseLightPercent }
         screenFrame = ScreenFrame()
-        if (videoScreen.isReadable) startScreenGlow()
+        registerLayoutProbeSystem()
         systemManager.registerSystem(EveryFrameSystem(::everyFrame))
         // The empty room gets a test card on its screen, so the glow has something to follow.
         roomPreview?.let { preview ->
@@ -377,6 +536,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         mainHandler.removeCallbacksAndMessages(null)
         previewPlayer?.release()
         videoSurface = null
+        videoSurfaceSize = null
         super.onDestroy()
     }
 
@@ -384,12 +544,16 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         Log.i(TAG, "Playing launch $launchId as $layout")
         onPlaybackFinished = onFinished
         playback = Playback(launchId, layout)
+        houseLightManualOverrideDuringPlayback = false
+        // The options were opened over the app, which now makes way for the film.
+        Stereo3d.browsingOptionsOpen = false
         pictureAspect = DEFAULT_PICTURE_ASPECT
         // Each film is shown as it was packed until the viewer says otherwise.
         areEyesSwapped = false
+        applyAutoSubtitleDepthFor(layout)
         // The player starts the next source without leaving first when one fails: the screen of
         // the source that failed would stay behind, lit with its last picture.
-        removeVideoPanel()
+        removeVideoPanel(clearSurface = true)
         showVideoPanel(layout)
         arrangeScene()
         // A name that does not say 3D gets a flat screen, which is right for most films. The
@@ -399,12 +563,14 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
 
     /**
      * Looks at the film for a while to see whether it is packed for two eyes. Only where the
-     * picture can be read back, which is where the room light is on.
+     * picture can be read back (room with screen glow on, or readable room preview).
      */
     private fun startLayoutProbe(delayMs: Long) {
         layoutProbe = null
         mainHandler.removeCallbacks(beginLayoutProbe)
-        if (videoScreen.isReadable) mainHandler.postDelayed(beginLayoutProbe, delayMs)
+        val canReadCurrentPanel = (screenGlowEnabled && !isInRealRoom() && selectedSurroundings.room.hasLightFromItsScreen) ||
+            roomPreview?.videoScreen?.isReadable == true
+        if (canReadCurrentPanel) mainHandler.postDelayed(beginLayoutProbe, delayMs)
     }
 
     private val beginLayoutProbe = Runnable { layoutProbe = StereoLayoutProbe() }
@@ -431,9 +597,11 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         val finished = onPlaybackFinished
         onPlaybackFinished = null
         playback = null
+        houseLightManualOverrideDuringPlayback = false
         stopLayoutProbe()
+        restorePointerReach()
         scene.requestExactDisplayRate(BROWSING_DISPLAY_RATE_HZ)
-        removeVideoPanel()
+        removeVideoPanel(clearSurface = true)
         arrangeScene()
         finished?.invoke()
     }
@@ -457,10 +625,42 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         Log.i(TAG, "Film at $framesPerSecond frames per second -> display at ${accepted ?: "its own rate"} Hz")
     }
 
+    override fun launchExternalActivity(intent: Any): Boolean {
+        val sourceIntent = intent as? Intent ?: return false
+        val launchIntent = Intent(sourceIntent).apply {
+            // External players must leave our immersive VR task and embedded panel VirtualDisplay
+            // so Horizon OS opens them as their own app/window with video, audio and subtitles only.
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        val options = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            ActivityOptions.makeBasic()
+                .setLaunchDisplayId(Display.DEFAULT_DISPLAY)
+                .toBundle()
+        } else {
+            null
+        }
+        return try {
+            Log.i(
+                TAG,
+                "Launching external activity pkg=${launchIntent.`package` ?: "<system>"} type=${launchIntent.type ?: "<none>"} scheme=${launchIntent.data?.scheme ?: "<none>"}",
+            )
+            startActivity(launchIntent, options)
+            true
+        } catch (error: Throwable) {
+            Log.w(TAG, "Failed to launch external activity", error)
+            false
+        }
+    }
+
     private fun selectSurroundings(surroundings: Surroundings) {
         selectedSurroundings = surroundings
         preferences.surroundings = surroundings
-        bringFloatingScreenAhead()
+        voidAnchor = null
+        pendingVoidAnchorAhead = false
+        floatingAnchor = null
+        syncVideoPanelModeIfNeeded()
+        arrangeScene()
+        syncRoomLighting()
     }
 
     /**
@@ -474,9 +674,15 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         stopLayoutProbe()
         playback = Playback(current.launchId, layout)
         pictureAspect = DEFAULT_PICTURE_ASPECT
-        removeVideoPanel()
+        applyAutoSubtitleDepthFor(layout)
+        removeVideoPanel(clearSurface = false)
         showVideoPanel(layout)
         arrangeScene()
+    }
+
+    private fun applyAutoSubtitleDepthFor(layout: StereoLayout) {
+        if (preferences.hasCustomSubtitleDepth || roomPreview?.subtitleDepth != null) return
+        subtitleDepth = if (layout in LAYOUTS_WITH_TWO_PICTURES) SubtitleDepth.InFront else SubtitleDepth.OnScreen
     }
 
     private fun selectFloatingSize(size: FloatingScreenSize) {
@@ -491,15 +697,35 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         bringFloatingScreenAhead()
     }
 
-    private fun toggleOptions() {
-        optionsAreOpen = !optionsAreOpen
-        placeFollowingPanels()
-    }
-
-    /** In the real room, the screen goes back to straight ahead of the viewer, wherever it was dragged. */
+    /** In the real room or Void, brings the screen directly ahead of the viewer (6DoF Bed Mode when tilted > 18 deg). */
     private fun bringFloatingScreenAhead() {
+        if (selectedSurroundings == Surroundings.Void) {
+            val ahead = screenAnchorAheadOfViewer()
+            if (ahead != null) {
+                voidAnchor = ahead
+                pendingVoidAnchorAhead = false
+            } else {
+                pendingVoidAnchorAhead = true
+            }
+            arrangeScene()
+            return
+        }
         floatingAnchor = null
         arrangeScene()
+    }
+
+    private fun toggleCinemaOptions() {
+        val remote = Stereo3d.playerRemote
+        if (playback != null && remote != null) {
+            remote.toggleCinemaOptions()
+        } else {
+            Stereo3d.browsingOptionsOpen = !Stereo3d.browsingOptionsOpen
+        }
+    }
+
+    private fun closeFloatingApp() {
+        if (playback != null) exit()
+        finish()
     }
 
     private fun selectSubtitleDepth(depth: SubtitleDepth) {
@@ -513,7 +739,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         if (areEyesSwapped == areSwapped) return
         areEyesSwapped = areSwapped
         if (videoPanelEntity == null || videoPanelLayout !in LAYOUTS_WITH_TWO_PICTURES) return
-        removeVideoPanel()
+        removeVideoPanel(clearSurface = false)
         showVideoPanel(videoPanelLayout)
         arrangeScene()
     }
@@ -535,99 +761,366 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     }
 
     /**
-     * Runs every frame: a thumbstick pushed sideways jumps the film back or ahead, and the upper
-     * face button pauses it. The lower one and the trigger are left alone: they click.
+     * Runs every frame: maps headset controllers directly to cinema transport without needing to
+     * aim at the player bar, and auto-hides idle rays after 3 s while watching with HUD hidden.
      */
     private fun followControllers() {
-        val remote = Stereo3d.playerRemote ?: return
-        for (entity in Query.where { has(Controller.id) }.eval()) {
+        val remote = Stereo3d.playerRemote
+        val nowMs = SystemClock.elapsedRealtime()
+        var hadActivity = false
+        for (entity in controllerQuery.eval()) {
             val controller = entity.getComponent<Controller>()
             if (!controller.isActive) continue
-            val action: (() -> Unit)? = when {
-                controller.isPressed(ButtonBits.ButtonThumbLL) || controller.isPressed(ButtonBits.ButtonThumbRL) ->
-                    { { remote.seekBy(-THUMBSTICK_SEEK_MS) } }
-                controller.isPressed(ButtonBits.ButtonThumbLR) || controller.isPressed(ButtonBits.ButtonThumbRR) ->
-                    { { remote.seekBy(THUMBSTICK_SEEK_MS) } }
-                controller.isPressed(ButtonBits.ButtonB) || controller.isPressed(ButtonBits.ButtonY) ->
-                    { { remote.togglePlayback() } }
-                else -> null
+            val pose = entity.tryGetComponent<Transform>()?.transform
+            if (pose != null) {
+                val prev = lastControllerPoses[entity.id]
+                if (prev == null ||
+                    pose.t.minus(prev.t).length() > POINTER_MOVE_THRESHOLD_METERS ||
+                    abs(pose.q.dot(prev.q)) < POINTER_ROTATION_DOT_THRESHOLD
+                ) {
+                    hadActivity = true
+                    lastControllerPoses[entity.id] = pose
+                }
             }
-            // The player belongs to the main thread, whichever thread this runs on.
+            if (controller.buttonState != 0 || controller.changedButtons != 0) {
+                hadActivity = true
+            }
+            val action: (() -> Unit)? = if (remote != null) {
+                when {
+                    controller.isPressed(ButtonBits.ButtonThumbLL) || controller.isPressed(ButtonBits.ButtonThumbRL) ->
+                        remote.seekBackward
+                    controller.isPressed(ButtonBits.ButtonThumbLR) || controller.isPressed(ButtonBits.ButtonThumbRR) ->
+                        remote.seekForward
+                    controller.isPressed(ButtonBits.ButtonThumbLU) || controller.isPressed(ButtonBits.ButtonThumbRU) ->
+                        remote.volumeUp
+                    controller.isPressed(ButtonBits.ButtonThumbLD) || controller.isPressed(ButtonBits.ButtonThumbRD) ->
+                        remote.volumeDown
+                    controller.isPressed(ButtonBits.ButtonB) || controller.isPressed(ButtonBits.ButtonY) ->
+                        remote.backOrTogglePlayback
+                    controller.isPressed(ButtonBits.ButtonMenu) ||
+                        controller.isPressed(ButtonBits.ButtonThumbLClick) ||
+                        controller.isPressed(ButtonBits.ButtonThumbRClick) ->
+                        remote.toggleCinemaOptions
+                    else -> null
+                }
+            } else if (controller.isPressed(ButtonBits.ButtonMenu)) {
+                { Stereo3d.browsingOptionsOpen = !Stereo3d.browsingOptionsOpen }
+            } else {
+                null
+            }
+            // The player and Compose state belong to the main thread, whichever thread this runs on.
             action?.let { mainHandler.post(it) }
+        }
+
+        val canHidePointers = playback != null && !Stereo3d.playerControlsVisible
+        if (!canHidePointers || hadActivity) {
+            lastControllerActivityMs = nowMs
+            restorePointerReach()
+        } else if (!pointersHidden && nowMs - lastControllerActivityMs >= POINTER_IDLE_HIDE_MS) {
+            pointersHidden = true
+            setPointerReach(POINTER_HIDDEN_REACH_METERS)
         }
     }
 
+    /**
+     * Runs every frame: keeps the custom room shader synced with the active room mesh, house light
+     * level, screen geometry and live mipmapped video texture. Zero GPU uploads once settled.
+     */
+    private fun syncRoomLighting() {
+        if (isInRealRoom()) return
+        val room = shownRoom ?: return
+        val roomMesh = roomEntity?.let(::sceneObjectOf)?.mesh ?: return
+        val film = selectedSurroundings.room.screen
+        val picture = pictureSizeFor(pictureAspect, film)
+        val hasLiveVideo = videoSurface != null && videoPanelEntity != null
+        val videoTexture = if (hasLiveVideo && videoPanelIsReadable) readableVideoTexture() else null
+        roomScreenLighting.sync(
+            roomMesh = roomMesh,
+            room = room,
+            houseLightLevel = houseLightLinearLevel(displayedHouseLightPercent),
+            screenGlowEnabled = screenGlowEnabled && hasLiveVideo,
+            screenGlowIntensity = screenGlowIntensity,
+            videoTexture = videoTexture,
+            screenCenter = film.videoPose.t,
+            pictureSize = picture,
+            stereoLayout = videoPanelLayout,
+            mipLevels = if (videoPanelIsReadable) readableVideoScreen().mipLevels else 1,
+        )
+    }
+
+    private fun readableVideoTexture(): SceneTexture? =
+        try {
+            (videoPanelEntity?.let(::sceneObjectOf) as? PanelSceneObject)?.texture
+        } catch (error: RuntimeException) {
+            if (!videoTextureFailureLogged) {
+                Log.w(TAG, "Video panel texture is not readable", error)
+                videoTextureFailureLogged = true
+            }
+            null
+        }
+
     private fun everyFrame() {
+        val nowNs = SystemClock.elapsedRealtimeNanos()
+        val dtSeconds = if (lastFrameTimeNs == 0L) 0f else ((nowNs - lastFrameTimeNs) / 1_000_000_000f).coerceIn(0f, 0.1f)
+        lastFrameTimeNs = nowNs
+
+        updateHouseLightsFade(dtSeconds)
+        syncRoomLighting()
         viewerSeating?.settle()
         followControllers()
         followFloatingScreen()
+        syncSubtitleDepthForControls()
+        syncPanelCurvature()
+        passthroughDimmer?.syncSidednessAndPosition(
+            isInRealRoom = isInRealRoom(),
+            dimPercent = passthroughDimPercent,
+            viewerPosition = scene.getViewerPose().t,
+        )
         swapEyesOfNewVideoPanel()
         followLayoutProbe()
+    }
+
+    private fun updateHouseLightsFade(dtSeconds: Float) {
+        val activelyPlaying = playback != null && Stereo3d.isFilmActivelyPlaying
+        if (!activelyPlaying) {
+            houseLightManualOverrideDuringPlayback = false
+        }
+        val target = if (autoDimHouseLightsOnPlay && activelyPlaying && !houseLightManualOverrideDuringPlayback) {
+            0f
+        } else {
+            houseLightPercent
+        }
+        val diff = target - displayedHouseLightPercent
+        if (abs(diff) <= 0.001f) {
+            if (displayedHouseLightPercent != target) {
+                displayedHouseLightPercent = target
+                lighting?.houseLightPercent = displayedHouseLightPercent
+            }
+            return
+        }
+        val duration = if (diff < 0f) HOUSE_LIGHT_FADE_DOWN_SECONDS else HOUSE_LIGHT_FADE_UP_SECONDS
+        val step = (dtSeconds / duration).coerceAtLeast(0f)
+        displayedHouseLightPercent = if (abs(diff) <= step) {
+            target
+        } else {
+            (displayedHouseLightPercent + if (diff > 0f) step else -step).coerceIn(0f, 1f)
+        }
+        lighting?.houseLightPercent = displayedHouseLightPercent
+    }
+
+    private fun syncSubtitleDepthForControls() {
+        val controlsNow = Stereo3d.playerControlsVisible
+        if (controlsNow == lastControlsVisibleForDepth) return
+        lastControlsVisibleForDepth = controlsNow
+        if (playback != null && !isInRealRoom()) {
+            arrangeScene()
+        }
     }
 
     private fun selectSeat(seat: CinemaSeat) {
         selectedSeat = seat
         preferences.seat = seat
+        voidAnchor = null
+        pendingVoidAnchorAhead = false
         arrangeScene()
     }
 
-    private fun selectHouseLight(houseLight: HouseLight) {
-        selectedHouseLight = houseLight
-        preferences.houseLight = houseLight
-        lighting?.houseLight = houseLight
+    private fun selectSeatHeightOffset(offsetMeters: Float) {
+        val clamped = offsetMeters.coerceIn(MIN_SEAT_HEIGHT_OFFSET_METERS, MAX_SEAT_HEIGHT_OFFSET_METERS)
+        seatHeightOffsetMeters = clamped
+        preferences.seatHeightOffsetMeters = clamped
+        arrangeScene()
+    }
+
+    private fun selectHouseLightPercent(percent: Float) {
+        val clamped = percent.coerceIn(0f, 1f)
+        houseLightPercent = clamped
+        preferences.houseLightPercent = clamped
+        if (playback != null && Stereo3d.isFilmActivelyPlaying) {
+            houseLightManualOverrideDuringPlayback = true
+        }
+        displayedHouseLightPercent = clamped
+        lighting?.houseLightPercent = clamped
+        syncRoomLighting()
+    }
+
+    private fun selectAutoDimHouseLights(enabled: Boolean) {
+        autoDimHouseLightsOnPlay = enabled
+        preferences.autoDimHouseLightsOnPlay = enabled
+        if (!enabled) {
+            houseLightManualOverrideDuringPlayback = false
+        }
     }
 
     /**
-     * Turning the glow off takes effect at once. Turning it on needs readable video panels, so
-     * when this screen was opened without them it only applies the next time the app opens.
+     * Switches live between Direct (compositor super-sampling + lower GPU) and ReadableLayer
+     * (mipmapped texture for real-time room lighting) without restarting the app or video.
      */
     private fun selectScreenGlow(enabled: Boolean) {
         screenGlowEnabled = enabled
         preferences.screenGlowEnabled = enabled
+        syncVideoPanelModeIfNeeded()
+        syncRoomLighting()
+    }
+
+    private fun selectScreenGlowIntensity(intensity: Float) {
+        val clamped = intensity.coerceIn(MIN_SCREEN_GLOW_INTENSITY, MAX_SCREEN_GLOW_INTENSITY)
+        screenGlowIntensity = clamped
+        preferences.screenGlowIntensity = clamped
+        syncRoomLighting()
+    }
+
+    private fun selectScreenCurved(curved: Boolean) {
+        screenCurved = curved
+        preferences.screenCurved = curved
+        arrangeScene()
+    }
+
+    private fun selectPassthroughDimPercent(dimPercent: Float) {
+        val clamped = dimPercent.coerceIn(0f, MAX_PASSTHROUGH_DIM_PERCENT)
+        passthroughDimPercent = clamped
+        preferences.passthroughDimPercent = clamped
+        passthroughDimmer?.update(clamped, isInRealRoom(), scene.getViewerPose().t)
+    }
+
+    private fun selectUiScaleLarge(large: Boolean) {
+        uiScaleLarge = large
+        preferences.uiScaleLarge = large
+        Stereo3d.uiScaleFactor = if (large) UI_SCALE_LARGE else UI_SCALE_DEFAULT
+    }
+
+    private fun selectDialogueBoost(enabled: Boolean) {
+        dialogueBoostEnabled = enabled
+        preferences.dialogueBoostEnabled = enabled
+        Stereo3d.dialogueBoostEnabled = enabled
     }
 
     private fun showPreview(preview: RoomPreview) {
         roomPreview = preview
         preview.surroundings?.let { selectedSurroundings = it }
+        // A model file given with the preview replaces the one on show.
+        if (preview.modelPath != null) shownRoom = null
         floatingAnchor = null
+        voidAnchor = null
         preview.floatingScreenSize?.let { floatingWidthMeters = it.widthMeters }
         preview.floatingScreenDistance?.let { selectedFloatingDistance = it }
         preview.seat?.let { selectedSeat = it }
+        if (preview.videoScreen?.isReadable == true) screenGlowEnabled = true
         preview.houseLight?.let {
-            selectedHouseLight = it
-            lighting?.houseLight = it
+            houseLightPercent = it.sliderPercent
+            displayedHouseLightPercent = it.sliderPercent
+            lighting?.houseLightPercent = it.sliderPercent
         }
+        syncVideoPanelModeIfNeeded()
         arrangeScene()
+        syncRoomLighting()
     }
 
     /** Puts the viewer, the room and every panel where the current choices say they belong. */
     private fun arrangeScene() {
+        showChosenRoom()
         moveViewerToSeat()
         scene.enablePassthrough(isInRealRoom())
-        roomEntity?.setComponent(Visible(showsRoom()))
-        screenGlow?.setVisible(showsRoom())
-        letPanelsBeGrabbed(isInRealRoom())
+        roomEntity?.setComponent(Visible(!isInRealRoom()))
+        passthroughDimmer?.update(passthroughDimPercent, isInRealRoom(), scene.getViewerPose().t)
+        letPanelsBeGrabbed(isFreePlacementScreen())
+
+        if (isInRealRoom() && floatingAnchor == null) {
+            screenAnchorAheadOfViewer()?.let { ahead ->
+                floatingAnchor = ahead
+                Log.i(
+                    TAG,
+                    "Passthrough screen placed immediately ahead at ${ahead.t} (width=$floatingWidthMeters dist=${selectedFloatingDistance.meters})",
+                )
+            }
+        }
 
         val floating = floatingScreen()
         val film = filmScreen(floating)
         val isPlaying = playback != null
-        // In the real room the player UI is what the viewer drags, so it stays on the screen there.
-        val towardsViewer = if (isInRealRoom()) 0f else subtitleDepth.towardsViewer
+        val curved = shouldCurvePanels()
+        val worldRadiusOverlay = curvedOverlayRadiusMeters(film)
+        // Keep controls flush with the screen edges (no parallax) whenever controls are open,
+        // or in free-floating real-room mode; push subtitles forward only when HUD is hidden.
+        val towardsViewer = if (isFreePlacementScreen() || Stereo3d.playerControlsVisible) 0f else subtitleDepth.towardsViewer
+        lastControlsVisibleForDepth = Stereo3d.playerControlsVisible
+        // Towards the seat, where the viewer has been put, and not towards wherever the head is
+        // just now: the player UI must cover the picture exactly, and keep doing so.
+        val eyes = eyesInSeat()
+        val overlayBasePose = film.overlayPose.movedTowards(eyes, towardsViewer)
+        val overlayCurvedRadius = worldRadiusOverlay * (1f - towardsViewer)
         overlayPanelEntity?.placeOrPark(
             isPlaying,
-            film.overlayPose.movedTowards(scene.getViewerPose().t, towardsViewer),
-            film.widthMeters / SCREEN_WIDTH_METERS * (1f - towardsViewer),
+            panelPoseFor(overlayBasePose, curved, overlayCurvedRadius),
+            film.scaleOfRegisteredPanels() * (1f - towardsViewer),
+            uniformDepthScale = curved,
         )
-        // Browsing always happens on the floating screen, also inside the cinema.
-        appPanelEntity?.placeOrPark(!isPlaying, floating.overlayPose, floating.scaleOfRegisteredPanels())
+        // The app is browsed where a film is watched: on the screen of the room.
+        appPanelEntity?.placeOrPark(
+            !isPlaying,
+            panelPoseFor(film.overlayPose, curved, worldRadiusOverlay),
+            film.scaleOfRegisteredPanels(),
+            uniformDepthScale = curved,
+        )
+        if (isFreePlacementScreen()) {
+            ignoreFloatingReadbackFrames = 2
+        }
         placeFollowingPanels()
+        syncPanelCurvature()
     }
 
-    /** Asked for only on a change of seat: the viewer is free to lean and look around in between. */
+    /**
+     * Seats the viewer in the active room. Full yaw recentering only happens on first launch or
+     * explicit recenter (`seatedIn == null`); switching rooms, seats, or height keeps yaw locked
+     * so turning the head toward the options panel never decentralizes the screen.
+     * Entering Passthrough while already seated keeps the viewer right in place so the floating
+     * window can appear immediately in front of them with zero settling delay.
+     */
     private fun moveViewerToSeat() {
-        if (selectedSeat == seatedIn) return
-        seatedIn = selectedSeat
-        viewerSeating?.seatAt(selectedSeat.eyePosition)
+        if (isInRealRoom() && seatedIn != null) return
+        val room = selectedSurroundings.room
+        val targetSeat = Triple(room, seat(), seatHeightOffsetMeters)
+        if (targetSeat == seatedIn) return
+        val needsYawRealignment = seatedIn == null
+        seatedIn = targetSeat
+        viewerSeating?.seatAt(eyesInSeat(), realignYaw = needsYawRealignment)
+    }
+
+    private fun eyesInSeat(): Vector3 {
+        val base = selectedSurroundings.room.eyesIn(seat())
+        return Vector3(base.x, base.y + seatHeightOffsetMeters, base.z)
+    }
+
+    /**
+     * Where the viewer sits: the seat chosen, or the only one a room with a single seat has. The
+     * choice itself is kept, for the rooms that have it.
+     */
+    private fun seat(): CinemaSeat = selectedSurroundings.room.seatNearest(selectedSeat)
+
+    /**
+     * Swaps the model and the light of its screen for those of the chosen room.
+     * The real room shows none, and leaves whichever was loaded where it is, out of sight.
+     */
+    private fun showChosenRoom() {
+        val room = selectedSurroundings.room
+        if (isInRealRoom() || room == shownRoom) return
+        shownRoom = room
+        roomEntity?.destroy()
+        roomScreenLighting.reset()
+        val modelUri = roomPreview?.modelPath?.let { "file://$it" } ?: room.modelUri
+        roomEntity = modelUri?.let {
+            // Not hittable: the room must never come between the pointer and the panels.
+            Entity.create(
+                listOf(
+                    Mesh(
+                        Uri.parse(it),
+                        hittable = MeshCollision.NoCollision,
+                        defaultShaderOverride = CINEMA_ROOM_SHADER,
+                    ),
+                    Transform(Pose(Vector3(0f))),
+                ),
+            )
+        }
     }
 
     /**
@@ -637,6 +1130,9 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     private fun putViewerBackInPlace() {
         seatedIn = null
         floatingAnchor = null
+        if (selectedSurroundings == Surroundings.Void && voidAnchor != null) {
+            pendingVoidAnchorAhead = true
+        }
         arrangeScene()
     }
 
@@ -651,8 +1147,8 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
     }
 
     /**
-     * In the real room the screen is a free window: it is dragged by its handle and resized by
-     * its corners, like a system one.
+     * In the real room (or Void Bed Mode) the screen is a free window: dragged smoothly while
+     * staying upright (yaw-only, zero pitch, zero roll) and resized by its 4 white corner handles.
      */
     private fun letPanelsBeGrabbed(isGrabbable: Boolean) {
         if (panelsAreGrabbable == isGrabbable) return
@@ -664,69 +1160,241 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
             maxDimensions = widescreenOfWidth(LARGEST_FLOATING_SCREEN_WIDTH_METERS),
             preserveAspectRatio = true,
         )
+        val grabHandle = floatingWindowGrabHandle()
+        val isdkGrabbable = IsdkGrabbable(
+            enabled = isGrabbable,
+            movementType = IsdkGrabMovementType.AxialBillboard,
+        )
         listOfNotNull(appPanelEntity, overlayPanelEntity).forEach { panel ->
-            panel.setComponents(Grabbable(enabled = isGrabbable, type = GrabbableType.PIVOT_Y), resize)
+            panel.setComponents(
+                Grabbable(enabled = isGrabbable, type = GrabbableType.PIVOT_Y),
+                isdkGrabbable,
+                resize,
+                grabHandle,
+            )
         }
     }
 
-    /** The panels that hang where the dragged one is: the picture behind it, the options beside it. */
-    private fun placeFollowingPanels() {
+    /** What hangs where the dragged panel is: the picture behind it, the frame, and the Quest bar. */
+    private fun placeFollowingPanels(moveGrabBar: Boolean = true) {
         val floating = floatingScreen()
         val film = filmScreen(floating)
         val picture = pictureSizeFor(pictureAspect, film)
+        val curved = shouldCurvePanels()
+        val worldRadiusVideo = curvedVideoRadiusMeters(film)
         videoPanelEntity?.placeScaled(
-            film.videoPose,
+            panelPoseFor(film.videoPose, curved, worldRadiusVideo),
             picture.width / SCREEN_WIDTH_METERS,
             picture.height / SCREEN_HEIGHT_METERS,
+            uniformDepthScale = curved,
         )
-        if (isInRealRoom()) screenFrame?.hide() else screenFrame?.surround(picture)
-        // During a film the same options open from the player controls instead.
-        val isBrowsing = playback == null
-        val panelScale = floating.scaleOfRegisteredPanels()
-        optionsButtonEntity?.placeOrPark(isBrowsing, optionsButtonPose(floating), panelScale)
-        optionsPanelEntity?.placeOrPark(isBrowsing && optionsAreOpen, optionsPanelPose(floating), panelScale)
+        if (isFreePlacementScreen()) {
+            screenFrame?.hide()
+            floatingWindowChrome?.placeBelow(floating, moveGrabBar = moveGrabBar)
+        } else {
+            if (curved) screenFrame?.hide() else screenFrame?.surround(picture, film)
+            floatingWindowChrome?.hide()
+        }
     }
 
     private fun floatingScreen(): ScreenPlacement {
-        val seated = seatedScreenAnchor(selectedSeat.floorPosition, selectedFloatingDistance)
-        val anchor = if (isInRealRoom()) floatingAnchor ?: seated else seated
+        val seated = seatedScreenAnchor(selectedSurroundings.room.floorUnder(seat()), selectedFloatingDistance)
+        val anchor = when {
+            isInRealRoom() -> floatingAnchor ?: seated
+            selectedSurroundings == Surroundings.Void && voidAnchor != null -> voidAnchor!!
+            else -> seated
+        }
         return floatingScreen(anchor, floatingWidthMeters)
     }
 
-    private fun filmScreen(floating: ScreenPlacement): ScreenPlacement = if (isInRealRoom()) floating else CINEMA_SCREEN
+    private fun filmScreen(floating: ScreenPlacement): ScreenPlacement =
+        if (isFreePlacementScreen()) floating else selectedSurroundings.room.screen
+
+    private fun isFreePlacementScreen(): Boolean =
+        isInRealRoom() || (selectedSurroundings == Surroundings.Void && voidAnchor != null)
+
+    private fun shouldCurvePanels(): Boolean = screenCurved
+
+    private fun curvedVideoRadiusMeters(film: ScreenPlacement): Float =
+        (film.widthMeters * CURVED_SCREEN_RADIUS_FACTOR).coerceAtLeast(1.0f)
+
+    private fun curvedOverlayRadiusMeters(film: ScreenPlacement): Float =
+        (curvedVideoRadiusMeters(film) - CURVED_OVERLAY_RADIUS_DELTA_METERS).coerceAtLeast(0.5f)
+
+    /**
+     * In Meta Spatial SDK, a `CYLINDER` panel is centered on its entity's Transform and its
+     * visible curved surface sits at `+radius` along local +Z. Pulling the Transform back by
+     * `-worldRadiusMeters` keeps the center of the curved screen anchored right at [surfaceCenterPose]
+     * (never behind the cinema/loft wall) while its left and right edges curve gracefully toward the viewer.
+     */
+    private fun panelPoseFor(surfaceCenterPose: Pose, curved: Boolean, worldRadiusMeters: Float): Pose =
+        if (curved) surfaceCenterPose.movedLocally(Vector3(0f, 0f, -worldRadiusMeters)) else surfaceCenterPose
+
+    /**
+     * Applies flat (`QUAD`) or curved (`CYLINDER`) shape live to the active panels in every
+     * environment, keeping the overlay panel concentric 3 cm inside the video panel to avoid
+     * z-fighting and keep laser aim exact.
+     */
+    private fun syncPanelCurvature() {
+        val curved = shouldCurvePanels()
+        val film = filmScreen(floatingScreen())
+        val picture = pictureSizeFor(pictureAspect, film)
+        val worldRadiusVideo = curvedVideoRadiusMeters(film)
+        val worldRadiusOverlay = curvedOverlayRadiusMeters(film)
+        val appScale = film.scaleOfRegisteredPanels().coerceAtLeast(0.05f)
+        val videoWidthScale = (picture.width / SCREEN_WIDTH_METERS).coerceAtLeast(0.05f)
+        val fovDegrees = Math.toDegrees((film.widthMeters / worldRadiusOverlay).toDouble()).toFloat()
+
+        videoPanelEntity?.let { panel ->
+            applyPanelShape(
+                entity = panel,
+                curved = curved,
+                localRadius = worldRadiusVideo / videoWidthScale,
+                isInteractiveUiPanel = false,
+                fovDegrees = fovDegrees,
+            )
+        }
+        overlayPanelEntity?.let { panel ->
+            applyPanelShape(
+                entity = panel,
+                curved = curved,
+                localRadius = worldRadiusOverlay / appScale,
+                isInteractiveUiPanel = true,
+                fovDegrees = fovDegrees,
+            )
+        }
+        appPanelEntity?.let { panel ->
+            applyPanelShape(
+                entity = panel,
+                curved = curved,
+                localRadius = worldRadiusOverlay / appScale,
+                isInteractiveUiPanel = true,
+                fovDegrees = fovDegrees,
+            )
+        }
+    }
+
+    private fun applyPanelShape(
+        entity: Entity,
+        curved: Boolean,
+        localRadius: Float,
+        isInteractiveUiPanel: Boolean,
+        fovDegrees: Float,
+    ) {
+        val panelObject = sceneObjectOf(entity) as? PanelSceneObject ?: return
+        val prev = appliedPanelShapes[entity.id]
+        if (prev == null && !curved) {
+            // Panels are registered as QUAD by default; avoid unnecessary reshape() on startup.
+            appliedPanelShapes[entity.id] = false to 0f
+            return
+        }
+        val radiusChanged = prev == null || prev.first != curved || (curved && abs(prev.second - localRadius) > 0.02f)
+        if (!radiusChanged) return
+
+        val config = panelObject.panelShapeConfig ?: return
+        try {
+            config.panelShapeType = if (curved) PanelShapeType.CYLINDER else PanelShapeType.QUAD
+            if (curved) {
+                config.radiusForCylinderOrSphere = localRadius
+            }
+            config.sceneMeshCreator = null
+            panelObject.reshape(config)
+            Log.i(TAG, "Reshaped panel ${entity.id} -> curved=$curved localRadius=$localRadius fov=$fovDegrees")
+        } catch (error: Throwable) {
+            Log.w(TAG, "Failed to reshape panel ${entity.id} (curved=$curved)", error)
+            return
+        }
+
+        if (isInteractiveUiPanel) {
+            if (curved) {
+                entity.setComponent(IsdkCurvedPanel(fieldOfView = fovDegrees))
+            } else {
+                entity.tryRemoveComponent<IsdkCurvedPanel>()
+            }
+        }
+        appliedPanelShapes[entity.id] = curved to localRadius
+    }
 
     /** The panel the viewer drags: the one in front, which is the app or the player UI. */
     private fun draggedPanel(): Entity? = if (playback != null) overlayPanelEntity else appPanelEntity
 
     /**
-     * Runs every frame in the real room: hangs the screen ahead of the viewer when it has no place
-     * yet, and keeps the other panels with the one being dragged.
+     * Runs every frame in the real room or Void Bed Mode: hangs the screen ahead of the viewer
+     * when requested, and keeps window and bottom grab bar synchronized with zero roll.
      */
     private fun followFloatingScreen() {
-        if (!isInRealRoom()) return
-        if (floatingAnchor == null) {
+        if (selectedSurroundings == Surroundings.Void && pendingVoidAnchorAhead) {
             val ahead = screenAnchorAheadOfViewer()
             if (ahead != null) {
-                Log.i(TAG, "Floating screen placed ahead of the viewer at ${ahead.t}")
-                floatingAnchor = ahead
+                Log.i(TAG, "Void screen placed ahead of the viewer at ${ahead.t}")
+                voidAnchor = ahead
+                pendingVoidAnchorAhead = false
                 arrangeScene()
                 return
             }
         }
+        if (!isFreePlacementScreen()) return
+        if (isInRealRoom() && floatingAnchor == null) {
+            val ahead = screenAnchorAheadOfViewer() ?: return
+            Log.i(
+                TAG,
+                "Floating screen placed ahead of the viewer at ${ahead.t} (width=$floatingWidthMeters dist=${selectedFloatingDistance.meters})",
+            )
+            floatingAnchor = ahead
+            arrangeScene()
+            return
+        }
+        if (ignoreFloatingReadbackFrames > 0) {
+            ignoreFloatingReadbackFrames--
+            return
+        }
+        val floating = floatingScreen()
+        val curved = shouldCurvePanels()
+        val worldRadiusOverlay = curvedOverlayRadiusMeters(floating)
+        val draggedFromBar = floatingWindowChrome?.draggedAnchorFor(floating)
+        if (draggedFromBar != null) {
+            if (isInRealRoom()) floatingAnchor = draggedFromBar else voidAnchor = draggedFromBar
+            val updated = floatingScreen()
+            val updatedOverlayRadius = curvedOverlayRadiusMeters(updated)
+            val isPlaying = playback != null
+            val panelPose = panelPoseFor(updated.overlayPose, curved, updatedOverlayRadius)
+            overlayPanelEntity?.placeOrPark(isPlaying, panelPose, updated.scaleOfRegisteredPanels(), uniformDepthScale = curved)
+            appPanelEntity?.placeOrPark(!isPlaying, panelPose, updated.scaleOfRegisteredPanels(), uniformDepthScale = curved)
+            placeFollowingPanels(moveGrabBar = false)
+            return
+        }
         val dragged = draggedPanel() ?: return
         val pose = dragged.getComponent<Transform>().transform
-        val widthMeters = dragged.getComponent<Scale>().scale.x * registeredWidthOfDraggedPanel()
-        val isMoved = !pose.isAt(floatingScreen().overlayPose)
+        if (pose.t.y < -20f || !pose.t.x.isFinite() || !pose.t.z.isFinite()) return
+        val rawScaleX = dragged.getComponent<Scale>().scale.x
+        if (!rawScaleX.isFinite() || rawScaleX <= 0.05f) return
+        val widthMeters = (rawScaleX * FLOATING_SCREEN_WIDTH_METERS)
+            .coerceIn(SMALLEST_FLOATING_SCREEN_WIDTH_METERS, LARGEST_FLOATING_SCREEN_WIDTH_METERS)
+        val expectedPanelPose = panelPoseFor(floating.overlayPose, curved, worldRadiusOverlay)
+        val isMoved = !pose.isAt(expectedPanelPose)
         val isResized = abs(widthMeters - floatingWidthMeters) > SMALLEST_RESIZE_METERS
         if (!isMoved && !isResized) return
-        if (isMoved) floatingAnchor = pose
-        if (isResized) floatingWidthMeters = widthMeters
-        placeFollowingPanels()
+        if (isMoved) {
+            val uprightPanelPose = pose.upright()
+            val surfaceAnchor = if (curved) {
+                uprightPanelPose.movedLocally(Vector3(0f, 0f, worldRadiusOverlay))
+            } else {
+                uprightPanelPose
+            }
+            if (isInRealRoom()) floatingAnchor = surfaceAnchor else voidAnchor = surfaceAnchor
+            dragged.setComponent(Transform(uprightPanelPose))
+        }
+        if (isResized) {
+            floatingWidthMeters = widthMeters
+            val updated = floatingScreen()
+            val updatedOverlayRadius = curvedOverlayRadiusMeters(updated)
+            if (curved) {
+                dragged.setComponent(Transform(panelPoseFor(updated.overlayPose, true, updatedOverlayRadius)))
+            }
+            syncPanelCurvature()
+        }
+        placeFollowingPanels(moveGrabBar = true)
     }
-
-    /** The app panel is registered at the large floating size, the player UI at the cinema screen's. */
-    private fun registeredWidthOfDraggedPanel(): Float =
-        if (playback != null) SCREEN_WIDTH_METERS else FLOATING_SCREEN_WIDTH_METERS
 
     /** Null while tracking has not found the viewer's head. */
     private fun screenAnchorAheadOfViewer(): Pose? {
@@ -735,35 +1403,68 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         return screenAnchorAheadOf(scene.getViewerPose(), selectedFloatingDistance)
     }
 
-    private fun isInRealRoom(): Boolean = selectedSurroundings == Surroundings.Passthrough
+    private fun isInRealRoom(): Boolean = selectedSurroundings.isRealRoom
 
-    private fun showsRoom(): Boolean = selectedSurroundings == Surroundings.Cinema && selectedSeat.showsRoom
+    private fun readableVideoScreen(): VideoScreen =
+        roomPreview?.videoScreen?.takeIf { it.isReadable } ?: VideoScreen.ReadableLayer
+
+    private fun needsReadableVideoPanel(): Boolean =
+        (screenGlowEnabled && !isInRealRoom() && selectedSurroundings.room.hasLightFromItsScreen) ||
+            layoutProbe != null ||
+            roomPreview?.videoScreen?.isReadable == true
+
+    private fun syncVideoPanelModeIfNeeded() {
+        val current = playback ?: return
+        if (videoPanelHasSwappedEyes) return
+        val wantReadable = needsReadableVideoPanel()
+        if (wantReadable == videoPanelIsReadable && videoPanelEntity != null) return
+        Log.i(TAG, "Live switching video panel: readable=$wantReadable (${current.layout})")
+        removeVideoPanel(clearSurface = false)
+        showVideoPanel(current.layout)
+        arrangeScene()
+    }
 
     private fun showVideoPanel(layout: StereoLayout) {
         videoPanelLayout = layout
         videoPanelHasSwappedEyes = areEyesSwapped && layout in LAYOUTS_WITH_TWO_PICTURES
-        videoPanelEntity = createPanelEntity(
-            if (videoPanelHasSwappedEyes) layout.swappedEyesPanelId() else layout.videoPanelId(),
-        )
+        videoPanelIsReadable = videoPanelHasSwappedEyes || needsReadableVideoPanel()
+        val panelId = when {
+            videoPanelHasSwappedEyes -> layout.swappedEyesPanelId()
+            videoPanelIsReadable -> layout.readableVideoPanelId()
+            else -> layout.directVideoPanelId()
+        }
+        videoPanelEntity = createPanelEntity(panelId)
     }
 
-    private fun removeVideoPanel() {
-        videoSurface = null
+    private fun removeVideoPanel(clearSurface: Boolean = true) {
+        if (clearSurface) {
+            videoSurface = null
+            videoSurfaceSize = null
+        }
         val entity = videoPanelEntity ?: return
         videoPanelEntity = null
+        appliedPanelShapes.remove(entity.id)
         entity.setComponent(Visible(false))
         mainHandler.postDelayed({ entity.destroy() }, VIDEO_PANEL_RELEASE_DELAY_MS)
     }
 
-    private fun onVideoSurfaceReady(layout: StereoLayout, hasSwappedEyes: Boolean, surface: Surface) {
+    private fun onVideoSurfaceReady(
+        layout: StereoLayout,
+        hasSwappedEyes: Boolean,
+        isReadable: Boolean,
+        surface: Surface,
+    ) {
         // A panel that was replaced while it was still being built reports too late to matter.
-        val isCurrentPanel = layout == videoPanelLayout && hasSwappedEyes == videoPanelHasSwappedEyes
+        val isCurrentPanel = layout == videoPanelLayout &&
+            hasSwappedEyes == videoPanelHasSwappedEyes &&
+            (hasSwappedEyes || isReadable == videoPanelIsReadable)
         if (!isCurrentPanel || videoPanelEntity == null) return
+        val frameSize = layout.largestFrameSizePx()
+        videoSurfaceSize = IntSize(frameSize.width, frameSize.height)
         videoSurface = surface
         val preview = roomPreview ?: return
         val videoPath = preview.videoPath
         if (videoPath == null) {
-            val frameSize = layout.largestFrameSizePx()
             val isPictureShown = preview.picturePath?.let { drawPicture(surface, frameSize, it) } ?: false
             if (!isPictureShown) drawGlowTestCard(surface, frameSize)
         } else {
@@ -772,20 +1473,16 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         }
     }
 
-    private fun startScreenGlow() {
-        val glow = ScreenGlow(::sceneObjectOf)
-        screenGlow = glow
-        systemManager.registerSystem(
-            ScreenGlowSystem(
-                videoPanel = { videoPanelEntity },
-                sceneObjectOf = ::sceneObjectOf,
-                stereoLayout = { videoPanelLayout },
-                isEnabled = { screenGlowEnabled && showsRoom() && videoSurface != null },
-                sampleMipLevel = videoScreen.sampleMipLevel,
-                layoutProbe = { layoutProbe },
-                onColorChanged = glow::setColor,
-            ),
+    /** Reads a few pixels only while [StereoLayoutProbe] checks whether a film is packed 3D. */
+    private fun registerLayoutProbeSystem() {
+        val system = LayoutProbeSystem(
+            videoPanel = { videoPanelEntity },
+            isReadablePanel = { videoPanelIsReadable },
+            sceneObjectOf = ::sceneObjectOf,
+            sampleMipLevel = { readableVideoScreen().sampleMipLevel },
+            layoutProbe = { layoutProbe },
         )
+        systemManager.registerSystem(system)
     }
 
     /** The rendered object of an entity, once the scene has finished building it. */
@@ -796,47 +1493,66 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
 
     /** Only one of the two input systems is registered, depending on how the VR feature is set up. */
     private fun extendPointerReach() {
-        systemManager.tryFindSystem(IsdkSystem::class)?.setScenePointerDistance(POINTER_REACH_METERS)
-        systemManager.tryFindSystem(InputSystem::class)?.maxPointerDistance = POINTER_REACH_METERS
+        pointersHidden = false
+        setPointerReach(POINTER_REACH_METERS)
+    }
+
+    private fun restorePointerReach() {
+        if (!pointersHidden) return
+        pointersHidden = false
+        setPointerReach(POINTER_REACH_METERS)
+    }
+
+    private fun setPointerReach(distanceMeters: Float) {
+        systemManager.tryFindSystem(IsdkSystem::class)?.setScenePointerDistance(distanceMeters)
+        systemManager.tryFindSystem(InputSystem::class)?.maxPointerDistance = distanceMeters
     }
 
     /** Panels start parked; [arrangeScene] brings out the ones in use. */
     private fun createPanelEntity(registrationId: Int): Entity =
         Entity.create(listOf(Panel(registrationId), Transform(Pose(PARKED_POSITION))))
 
-    /**
-     * The readable panel keeps the video in a texture the room light can sample. The direct one
-     * hands the frames straight to the compositor, which is the sharper path when no glow is wanted.
-     */
-    private fun videoPanelRegistration(layout: StereoLayout): PanelRegistration {
+    /** Direct compositor video panel with hardware super-sampling + sharpening (`HIGHEST_QUALITY`). */
+    private fun directVideoPanelRegistration(layout: StereoLayout): PanelRegistration {
         val frameSize = layout.largestFrameSizePx()
         val shape = QuadShapeOptions(SCREEN_WIDTH_METERS, SCREEN_HEIGHT_METERS)
         val display = PixelDisplayOptions(frameSize.width, frameSize.height)
         val stereoMode = layout.toStereoMode()
-        if (!videoScreen.isReadable) {
-            return VideoSurfacePanelRegistration(
-                layout.videoPanelId(),
-                { _, surface -> onVideoSurfaceReady(layout, hasSwappedEyes = false, surface) },
-                { _ ->
-                    MediaPanelSettings(
-                        shape,
-                        display,
-                        MediaPanelRenderOptions(stereoMode = stereoMode, zIndex = VIDEO_LAYER_Z_INDEX),
-                    )
-                },
-            )
-        }
+        return VideoSurfacePanelRegistration(
+            layout.directVideoPanelId(),
+            { _, surface -> onVideoSurfaceReady(layout, hasSwappedEyes = false, isReadable = false, surface) },
+            { _ ->
+                MediaPanelSettings(
+                    shape,
+                    display,
+                    MediaPanelRenderOptions(
+                        stereoMode = stereoMode,
+                        layerFilters = LayerFilters.HIGHEST_QUALITY,
+                        zIndex = VIDEO_LAYER_Z_INDEX,
+                    ),
+                )
+            },
+        )
+    }
+
+    /** Readable mipmapped video panel that feeds the real-time room screen-illumination shader. */
+    private fun readableVideoPanelRegistration(layout: StereoLayout): PanelRegistration {
+        val frameSize = layout.largestFrameSizePx()
+        val shape = QuadShapeOptions(SCREEN_WIDTH_METERS, SCREEN_HEIGHT_METERS)
+        val display = PixelDisplayOptions(frameSize.width, frameSize.height)
+        val stereoMode = layout.toStereoMode()
+        val readableMode = readableVideoScreen()
         return ReadableVideoSurfacePanelRegistration(
-            layout.videoPanelId(),
-            { _, surface -> onVideoSurfaceReady(layout, hasSwappedEyes = false, surface) },
+            layout.readableVideoPanelId(),
+            { _, surface -> onVideoSurfaceReady(layout, hasSwappedEyes = false, isReadable = true, surface) },
             { _ ->
                 ReadableMediaPanelSettings(
                     shape,
                     display,
                     ReadableMediaPanelRenderOptions(
-                        mips = videoScreen.mipLevels,
+                        mips = readableMode.mipLevels,
                         stereoMode = stereoMode,
-                        renderMode = if (videoScreen == VideoScreen.ReadableMesh) PanelRenderMode.Mesh() else PanelRenderMode.Layer(),
+                        renderMode = if (readableMode == VideoScreen.ReadableMesh) PanelRenderMode.Mesh() else PanelRenderMode.Layer(),
                         zIndex = VIDEO_LAYER_Z_INDEX,
                     ),
                 )
@@ -854,7 +1570,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         val frameSize = layout.largestFrameSizePx()
         return ReadableVideoSurfacePanelRegistration(
             layout.swappedEyesPanelId(),
-            { _, surface -> onVideoSurfaceReady(layout, hasSwappedEyes = true, surface) },
+            { _, surface -> onVideoSurfaceReady(layout, hasSwappedEyes = true, isReadable = true, surface) },
             { _ ->
                 ReadableMediaPanelSettings(
                     QuadShapeOptions(SCREEN_WIDTH_METERS, SCREEN_HEIGHT_METERS),
@@ -876,11 +1592,12 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         PanelRegistration(R.id.quest3d_overlay_panel) {
             config {
                 themeResourceId = com.meta.spatial.toolkit.R.style.SpatialSDKTransparentTheme
-                width = SCREEN_WIDTH_METERS
-                height = SCREEN_HEIGHT_METERS
+                // As the app panel: both are stretched over whichever screen is in use.
+                width = FLOATING_SCREEN_WIDTH_METERS
+                height = FLOATING_SCREEN_HEIGHT_METERS
                 layoutWidthInDp = PANEL_LAYOUT_WIDTH_DP
                 layoutHeightInDp = PANEL_LAYOUT_HEIGHT_DP
-                layerConfig = LayerConfig()
+                layerConfig = LayerConfig(filters = LayerFilters.HIGHEST_QUALITY)
                 enableTransparent = true
                 includeGlass = false
             }
@@ -892,6 +1609,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
                             launchId = film.launchId,
                             videoSurface = videoSurface,
                             immersiveScreen = this@Quest3dActivity,
+                            videoSurfaceSize = videoSurfaceSize,
                         )
                     }
                 }
@@ -906,7 +1624,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
                 height = FLOATING_SCREEN_HEIGHT_METERS
                 layoutWidthInDp = PANEL_LAYOUT_WIDTH_DP
                 layoutHeightInDp = PANEL_LAYOUT_HEIGHT_DP
-                layerConfig = LayerConfig()
+                layerConfig = LayerConfig(filters = LayerFilters.HIGHEST_QUALITY)
                 // The app draws a veil instead of its background here, so the room shows through.
                 enableTransparent = true
                 includeGlass = false
@@ -914,61 +1632,6 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
             activityClass = MainActivity::class.java
         }
 
-    /** The button that shows and hides the room options while browsing. */
-    private fun optionsButtonRegistration(): PanelRegistration =
-        PanelRegistration(R.id.quest3d_options_button_panel) {
-            config {
-                themeResourceId = com.meta.spatial.toolkit.R.style.SpatialSDKTransparentTheme
-                width = FLOATING_SCREEN_HEIGHT_METERS * OPTIONS_BUTTON_SIZE_PER_HEIGHT
-                height = FLOATING_SCREEN_HEIGHT_METERS * OPTIONS_BUTTON_SIZE_PER_HEIGHT
-                layoutWidthInDp = OPTIONS_BUTTON_LAYOUT_DP
-                layoutHeightInDp = OPTIONS_BUTTON_LAYOUT_DP
-                layerConfig = LayerConfig()
-                enableTransparent = true
-                includeGlass = false
-            }
-            composePanel {
-                setContent { Quest3dOptionsButtonHost(isOpen = optionsAreOpen, onToggle = ::toggleOptions) }
-            }
-        }
-
-    /** The room options, next to the app while browsing. */
-    private fun optionsPanelRegistration(): PanelRegistration =
-        PanelRegistration(R.id.quest3d_options_panel) {
-            config {
-                themeResourceId = com.meta.spatial.toolkit.R.style.SpatialSDKTransparentTheme
-                width = FLOATING_SCREEN_HEIGHT_METERS * OPTIONS_PANEL_WIDTH_PER_HEIGHT
-                height = FLOATING_SCREEN_HEIGHT_METERS
-                layoutWidthInDp = OPTIONS_PANEL_LAYOUT_WIDTH_DP
-                layoutHeightInDp = PANEL_LAYOUT_HEIGHT_DP
-                layerConfig = LayerConfig()
-                enableTransparent = true
-                includeGlass = false
-            }
-            composePanel {
-                setContent { Quest3dOptionsHost(roomOptionGroups) }
-            }
-        }
-}
-
-/** Beside the right edge of the floating screen, on the same plane. */
-/** Beside the top right corner of the floating screen. */
-private fun optionsButtonPose(floating: ScreenPlacement): Pose {
-    val gap = floating.heightMeters * OPTIONS_PANEL_GAP_PER_HEIGHT
-    val halfSize = floating.heightMeters * OPTIONS_BUTTON_SIZE_PER_HEIGHT / 2f
-    return floating.overlayPose.movedLocally(
-        Vector3(floating.widthMeters / 2f + gap + halfSize, floating.heightMeters / 2f - halfSize, 0f),
-    )
-}
-
-/** Past the options button, as tall as the floating screen. */
-private fun optionsPanelPose(floating: ScreenPlacement): Pose {
-    val gap = floating.heightMeters * OPTIONS_PANEL_GAP_PER_HEIGHT
-    val buttonSize = floating.heightMeters * OPTIONS_BUTTON_SIZE_PER_HEIGHT
-    val halfWidth = floating.heightMeters * OPTIONS_PANEL_WIDTH_PER_HEIGHT / 2f
-    return floating.overlayPose.movedLocally(
-        Vector3(floating.widthMeters / 2f + gap + buttonSize + gap + halfWidth, 0f, 0f),
-    )
 }
 
 /** How much the panels registered at the size of the large floating screen are stretched for this one. */
@@ -979,16 +1642,27 @@ private fun ScreenPlacement.scaleOfRegisteredPanels(): Float = heightMeters / FL
  * registered with. Panels are therefore stretched from that size instead of being resized.
  */
 
-private fun Entity.placeOrPark(isShown: Boolean, pose: Pose, scale: Float) {
+private fun Entity.placeOrPark(
+    isShown: Boolean,
+    pose: Pose,
+    scale: Float,
+    uniformDepthScale: Boolean = false,
+) {
     if (isShown) {
-        placeScaled(pose, scale, scale)
+        placeScaled(pose, scale, scale, uniformDepthScale = uniformDepthScale)
     } else {
         setComponents(Transform(Pose(PARKED_POSITION)), Visible(false))
     }
 }
 
-private fun Entity.placeScaled(pose: Pose, widthScale: Float, heightScale: Float) {
-    setComponents(Transform(pose), Scale(Vector3(widthScale, heightScale, 1f)), Visible(true))
+private fun Entity.placeScaled(
+    pose: Pose,
+    widthScale: Float,
+    heightScale: Float,
+    uniformDepthScale: Boolean = false,
+) {
+    val depthScale = if (uniformDepthScale) widthScale else 1f
+    setComponents(Transform(pose), Scale(Vector3(widthScale, heightScale, depthScale)), Visible(true))
 }
 
 private fun widescreenOfWidth(widthMeters: Float): Vector2 = Vector2(widthMeters, widthMeters * 9f / 16f)
@@ -1000,13 +1674,22 @@ private class EveryFrameSystem(private val onFrame: () -> Unit) : SystemBase() {
     override fun execute() = onFrame()
 }
 
-private fun StereoLayout.videoPanelId(): Int =
+private fun StereoLayout.readableVideoPanelId(): Int =
     when (this) {
         StereoLayout.Mono -> R.id.quest3d_video_panel_mono
         StereoLayout.SideBySide -> R.id.quest3d_video_panel_side_by_side
         StereoLayout.OverUnder -> R.id.quest3d_video_panel_over_under
         StereoLayout.SideBySideFlat -> R.id.quest3d_video_panel_side_by_side_flat
         StereoLayout.OverUnderFlat -> R.id.quest3d_video_panel_over_under_flat
+    }
+
+private fun StereoLayout.directVideoPanelId(): Int =
+    when (this) {
+        StereoLayout.Mono -> R.id.quest3d_video_panel_direct_mono
+        StereoLayout.SideBySide -> R.id.quest3d_video_panel_direct_side_by_side
+        StereoLayout.OverUnder -> R.id.quest3d_video_panel_direct_over_under
+        StereoLayout.SideBySideFlat -> R.id.quest3d_video_panel_direct_side_by_side_flat
+        StereoLayout.OverUnderFlat -> R.id.quest3d_video_panel_direct_over_under_flat
     }
 
 private fun StereoLayout.swappedEyesPanelId(): Int =

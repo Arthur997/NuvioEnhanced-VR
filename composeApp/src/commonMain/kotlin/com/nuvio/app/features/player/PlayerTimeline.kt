@@ -160,6 +160,7 @@ internal fun PlayerTimeline(
     val sliderState = remember(rangeEnd) { SliderState(trackRange = 0f..rangeEnd) }
     sliderState.value = displayedPositionMs.coerceIn(0L, durationMs).toFloat()
 
+    val isHeadset = Stereo3d.cinema != null
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Box {
             Slider(
@@ -183,7 +184,8 @@ internal fun PlayerTimeline(
                             .height(48.dp)
                             .drawBehind {
                                 val trackHeight = trackThickness.toPx()
-                                val trackOrigin = Offset(0f, 35.dp.toPx() - trackHeight / 2)
+                                val centerY = if (isHeadset) size.height / 2f else 35.dp.toPx()
+                                val trackOrigin = Offset(0f, centerY - trackHeight / 2)
                                 val radius = CornerRadius(trackHeight / 2)
                                 drawRoundRect(
                                     color = PlayerBaseTrackColor,
@@ -216,9 +218,16 @@ internal fun PlayerTimeline(
                 },
                 modifier = modifier
                     .fillMaxWidth()
-                    .height(24.dp)
-                    .wrapContentHeight(Alignment.Bottom, unbounded = true)
-                    .requiredHeight(48.dp)
+                    .then(
+                        if (isHeadset) {
+                            Modifier.height(48.dp)
+                        } else {
+                            Modifier
+                                .height(24.dp)
+                                .wrapContentHeight(Alignment.Bottom, unbounded = true)
+                                .requiredHeight(48.dp)
+                        },
+                    )
                     .semantics { contentDescription = description },
             )
             SeekPreviewOverlay(

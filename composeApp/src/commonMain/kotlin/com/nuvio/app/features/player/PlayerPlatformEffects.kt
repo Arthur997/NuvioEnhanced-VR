@@ -73,7 +73,8 @@ fun rememberPlayerGestureController(
     rememberBrightness: Boolean,
 ): PlayerGestureController? {
     val controller = rememberPlatformPlayerGestureController() ?: return null
-    if (touchGesturesEnabled && rememberBrightness) {
+    val isHeadset = Stereo3d.cinema != null
+    if (!isHeadset && touchGesturesEnabled && rememberBrightness) {
         DisposableEffect(controller) {
             PlayerSettingsStorage.loadPlaybackBrightness()
                 ?.takeIf { it in 0f..1f }
@@ -81,10 +82,10 @@ fun rememberPlayerGestureController(
             onDispose {}
         }
     }
-    return remember(controller, rememberBrightness) {
+    return remember(controller, rememberBrightness, isHeadset) {
         object : PlayerGestureController by controller {
             override fun setBrightness(level: Float): Float? {
-                if (!level.isFinite()) return null
+                if (isHeadset || !level.isFinite()) return null
                 return controller.setBrightness(level.coerceIn(0f, 1f))?.also {
                     if (rememberBrightness) PlayerSettingsStorage.savePlaybackBrightness(it)
                 }

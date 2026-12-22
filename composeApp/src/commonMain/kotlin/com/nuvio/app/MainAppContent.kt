@@ -373,11 +373,12 @@ internal fun MainAppContent(
         StreamAutoPlayPolicy::isEffectivelyEnabled,
     )
     var visiblePlayerEntries by remember { mutableIntStateOf(0) }
-    val miniPlayerHostEnabled = playerSettingsUiState.miniPlayerEnabled && !isIos
+    val isHeadset = com.nuvio.app.features.player.Stereo3d.cinema != null
+    val miniPlayerHostEnabled = playerSettingsUiState.miniPlayerEnabled && !isIos && !isHeadset
     val topPlayerRoute = currentRoute as? PlayerRoute
     val hostedPlayerRoute = MiniPlayerController.hostedRoute(topPlayerRoute, miniPlayerHostEnabled)
     var streamLandscapeLoadingVisible by remember(currentRoute) { mutableStateOf(false) }
-    if (currentRoute is PlayerRoute || visiblePlayerEntries > 0 || streamLandscapeLoadingVisible) {
+    if (!isHeadset && (currentRoute is PlayerRoute || visiblePlayerEntries > 0 || streamLandscapeLoadingVisible)) {
         LockPlayerToLandscape()
         HidePlayerSystemBars()
     }

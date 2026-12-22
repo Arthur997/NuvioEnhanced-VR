@@ -4,18 +4,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.EventSeat
@@ -23,6 +27,7 @@ import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -37,12 +42,17 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
+import com.nuvio.app.core.ui.FloatingNavigationItem
 import com.nuvio.app.core.ui.nuvio
 import kotlinx.coroutines.delay
 
@@ -51,9 +61,9 @@ import kotlinx.coroutines.delay
  * lives here and in the platform quest3d package, so upstream player files only carry one-line
  * calls in.
  *
- * On a headset the whole app runs inside an immersive screen: browsing happens on a floating
- * panel, and a film is handed to the big screen, where this same player screen is drawn on a
- * transparent panel over a video panel that can show a different picture to each eye.
+ * On a headset the whole app runs inside an immersive screen: browsing happens on a panel over
+ * the screen of a room, and a film is handed to that screen, where this same player screen is
+ * drawn on a transparent panel over a video panel that can show a different picture to each eye.
  */
 
 /** How the picture for each eye is packed into one video frame. */
@@ -71,14 +81,33 @@ enum class StereoLayout(val label: String) {
 }
 
 /**
- * One setting of the immersive screen, as a list of choices. [selectedIndex] must read snapshot
- * state, so the list follows the selection.
+ * Continuous slider control inside an [ImmersiveOptionGroup], with +/- nudge buttons for
+ * comfortable headset pointer adjustment.
+ */
+class ImmersiveSliderOption(
+    val value: () -> Float,
+    val onValueChange: (Float) -> Unit,
+    val valueRange: ClosedFloatingPointRange<Float> = 0f..1f,
+    val step: Float = 0.05f,
+    val formatValue: (Float) -> String,
+)
+
+/**
+ * One setting of the immersive screen, as a list of choices and/or a continuous [slider], with
+ * a [hint] of what it changes.
+ * [selectedIndex], [isShown] and [isEnabled] must read snapshot state, so the list follows the
+ * selection, drops the settings that change nothing where the viewer now is, and greys out the
+ * choices that are not to be had there.
  */
 class ImmersiveOptionGroup(
     val title: String,
-    val labels: List<String>,
-    val selectedIndex: () -> Int,
-    val onSelected: (Int) -> Unit,
+    val labels: List<String> = emptyList(),
+    val selectedIndex: () -> Int = { -1 },
+    val onSelected: (Int) -> Unit = {},
+    val hint: String = "",
+    val isShown: () -> Boolean = { true },
+    val isEnabled: (Int) -> Boolean = { true },
+    val slider: ImmersiveSliderOption? = null,
 )
 
 /** The immersive screen, as seen by the player rendered inside it. */
@@ -95,6 +124,9 @@ interface Stereo3dImmersiveScreen {
 
 /** The immersive screen, as seen by the app browsing inside it. */
 interface Stereo3dCinema {
+    /** The settings of the screen, for the app to offer while no film plays. */
+    val optionGroups: List<ImmersiveOptionGroup>
+
     /** Plays a launch on the big screen; [onFinished] runs once the viewer has left the film. */
     fun play(launchId: Long, layout: StereoLayout, onFinished: () -> Unit)
 
@@ -109,21 +141,137 @@ interface Stereo3dCinema {
 
     /** The film is being decoded without the chip, which a headset does not keep up with. */
     fun onVideoDecodedBySoftware()
+
+    /**
+     * Launches an external Android Activity (such as an external video player) from the top-level
+     * headset Activity on the default display so it escapes the embedded 2D panel VirtualDisplay
+     * and opens in Horizon OS without bringing the 3D cinema room along.
+     */
+    fun launchExternalActivity(intent: Any): Boolean = false
 }
 
 object Stereo3d {
     /** Non-null while the app runs inside the immersive screen, which then plays every film. */
     var cinema: Stereo3dCinema? by mutableStateOf(null)
 
+    /** Whether the cinema options are open over the app, which its navigation bar asks for. */
+    var browsingOptionsOpen: Boolean by mutableStateOf(false)
+
     /** A passing word to the viewer, shown over the film until it has been read. */
     var playerNotice: String? by mutableStateOf(null)
 
     /** The transport of the film on the screen, for the controllers of the headset. */
     var playerRemote: PlayerRemote? = null
+
+    /** True while player HUD controls, cinema options, or any modal/panel are visible over the film. */
+    var playerControlsVisible: Boolean by mutableStateOf(false)
+
+    /** True while the film is actively advancing frames (playing and not buffering). */
+    var isFilmActivelyPlaying: Boolean by mutableStateOf(false)
+
+    /** Live UI scale multiplier inside the headset (`1.0f` = default, `1.15f` = large). */
+    var uiScaleFactor: Float by mutableStateOf(1.0f)
+
+    /** Boosts dialogue/center channel (+4.5 dB) for clearer voices in 5.1/7.1 tracks. */
+    var dialogueBoostEnabled: Boolean by mutableStateOf(false)
+
+    private var pendingAppUrl: String? = null
+    private var appUrlHandler: ((String) -> Unit)? = null
+
+    /**
+     * Hands a deep link or OAuth callback URL to the running app panel, or holds onto it until
+     * [MainActivity] finishes starting up inside the immersive screen.
+     */
+    fun deliverAppUrl(url: String) {
+        val normalized = url.trim()
+        if (normalized.isBlank()) return
+        val handler = appUrlHandler
+        if (handler != null) {
+            handler(normalized)
+        } else {
+            pendingAppUrl = normalized
+        }
+    }
+
+    /** Registers [MainActivity]'s URL handler and replays any link that arrived before it was ready. */
+    fun bindAppUrlHandler(handler: ((String) -> Unit)?) {
+        appUrlHandler = handler
+        if (handler != null) {
+            val pending = pendingAppUrl
+            pendingAppUrl = null
+            if (!pending.isNullOrBlank()) handler(pending)
+        }
+    }
 }
 
 /** What a headset controller can do to a film without pointing at anything. */
-class PlayerRemote(val togglePlayback: () -> Unit, val seekBy: (offsetMs: Long) -> Unit)
+class PlayerRemote(
+    val togglePlayback: () -> Unit,
+    val seekBackward: () -> Unit,
+    val seekForward: () -> Unit,
+    val volumeUp: () -> Unit,
+    val volumeDown: () -> Unit,
+    val toggleCinemaOptions: () -> Unit,
+    val backOrTogglePlayback: () -> Unit = togglePlayback,
+)
+
+/**
+ * Subtle pointer hover highlight for Meta Horizon OS ray/hand interaction. No-op outside Quest.
+ */
+@Composable
+fun Modifier.questHoverHighlight(
+    shape: Shape,
+    enabled: Boolean = Stereo3d.cinema != null,
+): Modifier {
+    if (!enabled) return this
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+    val focusRing = MaterialTheme.nuvio.colors.focusRing
+    val overlayColor = focusRing.copy(alpha = 0.14f)
+    val borderColor = focusRing.copy(alpha = 0.7f)
+    return this
+        .hoverable(interactionSource = interactionSource)
+        .then(
+            if (isHovered) {
+                Modifier
+                    .drawWithContent {
+                        drawContent()
+                        drawOutline(
+                            outline = shape.createOutline(size, layoutDirection, this),
+                            color = overlayColor,
+                        )
+                    }
+                    .border(1.5.dp, borderColor, shape)
+            } else {
+                Modifier
+            },
+        )
+}
+
+/**
+ * Anti-glare subtitle defaults on Quest (soft white `#F2F4F8` with thicker black outline and
+ * drop shadow to prevent lens halation in dark cinema rooms). Standard defaults elsewhere.
+ */
+internal fun defaultSubtitleStyle(): SubtitleStyleState =
+    if (Stereo3d.cinema != null) {
+        SubtitleStyleState(
+            textColor = Color(0xFFF2F4F8),
+            outlineColor = Color.Black,
+            outlineEnabled = true,
+            outlineWidth = 3,
+            appearance = SubtitleAppearance(
+                shadowEnabled = true,
+                shadowOpacity = 90,
+                shadowSize = 3,
+            ),
+        )
+    } else {
+        SubtitleStyleState.DEFAULT
+    }
+
+/** On Quest, Auto routes standard SDR to ExoPlayer and Dolby Vision / codec fallbacks to Libmpv. */
+internal fun defaultAndroidPlaybackEngine(): AndroidPlaybackEngine =
+    if (Stereo3d.cinema != null) AndroidPlaybackEngine.Auto else AndroidPlaybackEngine.ExoPlayer
 
 private const val PLAYER_NOTICE_MS = 12_000L
 
@@ -198,6 +346,9 @@ internal fun errorForHeadsetViewer(message: String?): String? {
 /** Non-null only for a player rendered inside the immersive screen. */
 val LocalStereo3dImmersiveScreen = staticCompositionLocalOf<Stereo3dImmersiveScreen?> { null }
 
+/** Dispatches platform Back inside [Quest3dPlayerHost]; returns true when a handler consumed it. */
+internal val LocalStereo3dBackDispatcher = staticCompositionLocalOf<(() -> Boolean)?> { null }
+
 private val LocalOpenCinemaOptions = staticCompositionLocalOf<(() -> Unit)?> { null }
 
 private const val CINEMA_LABEL = "Cinema"
@@ -234,12 +385,40 @@ internal fun PlayerScreenRuntime.WithStereo3d(content: @Composable () -> Unit) {
         return
     }
     ReportVideoSize(immersiveScreen)
-    DisposableEffect(this) {
-        val remote = PlayerRemote(togglePlayback = { togglePlayback() }, seekBy = { offsetMs -> seekBy(offsetMs) })
-        Stereo3d.playerRemote = remote
-        onDispose { if (Stereo3d.playerRemote === remote) Stereo3d.playerRemote = null }
-    }
     var optionsVisible by remember { mutableStateOf(false) }
+    val dispatchBack = LocalStereo3dBackDispatcher.current
+    val controlsShowing = controlsVisible || optionsVisible || isAnyOverlayVisible
+    val activelyPlaying = playbackSnapshot.isPlaying && !playbackSnapshot.isLoading
+    LaunchedEffect(controlsShowing) {
+        Stereo3d.playerControlsVisible = controlsShowing
+    }
+    LaunchedEffect(activelyPlaying) {
+        Stereo3d.isFilmActivelyPlaying = activelyPlaying
+    }
+    DisposableEffect(this, dispatchBack) {
+        val remote = PlayerRemote(
+            togglePlayback = { togglePlayback() },
+            seekBackward = { seekBy(-skipStepMs(PlayerSeekDirection.Backward)) },
+            seekForward = { seekBy(skipStepMs(PlayerSeekDirection.Forward)) },
+            volumeUp = { changeVolumeBy(PlayerKeyVolumeStep) },
+            volumeDown = { changeVolumeBy(-PlayerKeyVolumeStep) },
+            toggleCinemaOptions = { optionsVisible = !optionsVisible },
+            backOrTogglePlayback = {
+                when {
+                    optionsVisible -> optionsVisible = false
+                    dispatchBack?.invoke() == true -> Unit
+                    isAnyOverlayVisible -> dismissAllOverlays()
+                    else -> togglePlayback()
+                }
+            },
+        )
+        Stereo3d.playerRemote = remote
+        onDispose {
+            if (Stereo3d.playerRemote === remote) Stereo3d.playerRemote = null
+            Stereo3d.playerControlsVisible = false
+            Stereo3d.isFilmActivelyPlaying = false
+        }
+    }
     val openOptions = remember { { optionsVisible = true } }
     CompositionLocalProvider(LocalOpenCinemaOptions provides openOptions) {
         Box(Modifier.fillMaxSize()) {
@@ -323,38 +502,27 @@ private fun OptionChooser(visible: Boolean, groups: List<ImmersiveOptionGroup>, 
     }
 }
 
-/** The cinema options on a card of their own, for a panel that shows nothing else. */
+/** The entry in the navigation bar of the app that opens the cinema options. Null outside the immersive screen. */
 @Composable
-internal fun CinemaOptionsCard(groups: List<ImmersiveOptionGroup>) {
-    val shape = RoundedCornerShape(28.dp)
-    Box(Modifier.fillMaxSize().clip(shape).background(MaterialTheme.nuvio.colors.surface)) {
-        CinemaOptionsList(groups, Modifier.fillMaxSize())
-    }
+internal fun cinemaNavigationItem(): FloatingNavigationItem? {
+    if (Stereo3d.cinema == null) return null
+    return FloatingNavigationItem(
+        label = CINEMA_LABEL,
+        selected = Stereo3d.browsingOptionsOpen,
+        onClick = { Stereo3d.browsingOptionsOpen = true },
+        icon = Icons.Rounded.EventSeat,
+    )
 }
 
-// The icon fills this much of the button, the rest being its rim.
-private const val OPTIONS_BUTTON_ICON_FRACTION = 0.5f
-
-/** The round button that shows and hides the cinema options, for a small panel of its own. */
+/** The cinema options over the app, in the same side panel the player opens them in. */
 @Composable
-internal fun CinemaOptionsButton(isOpen: Boolean, onClick: () -> Unit) {
-    val tokens = MaterialTheme.nuvio
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .clip(CircleShape)
-            .background(tokens.colors.surface)
-            .then(if (isOpen) Modifier.border(2.dp, tokens.colors.focusRing, CircleShape) else Modifier)
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.EventSeat,
-            contentDescription = CINEMA_LABEL,
-            tint = if (isOpen) MaterialTheme.colorScheme.primary else tokens.colors.textPrimary,
-            modifier = Modifier.fillMaxSize(OPTIONS_BUTTON_ICON_FRACTION),
-        )
-    }
+internal fun CinemaOptionsOverApp() {
+    val cinema = Stereo3d.cinema ?: return
+    OptionChooser(
+        visible = Stereo3d.browsingOptionsOpen,
+        groups = cinema.optionGroups,
+        onDismiss = { Stereo3d.browsingOptionsOpen = false },
+    )
 }
 
 private val DIALOG_SCRIM = Color.Black.copy(alpha = 0.6f)
@@ -399,7 +567,7 @@ private fun CinemaOptionsList(groups: List<ImmersiveOptionGroup>, modifier: Modi
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         PlayerPanelHeader(title = CINEMA_LABEL)
-        groups.forEach { group -> OptionGroupRows(group) }
+        groups.filter { it.isShown() }.forEach { group -> OptionGroupRows(group) }
     }
 }
 
@@ -413,26 +581,137 @@ private fun OptionGroupRows(group: ImmersiveOptionGroup) {
             color = MaterialTheme.nuvio.colors.textMuted,
         )
     }
-    val selectedIndex = group.selectedIndex()
-    group.labels.forEachIndexed { index, label ->
-        OptionRow(label = label, isHighlighted = index == selectedIndex, onClick = { group.onSelected(index) })
+    if (group.hint.isNotBlank()) {
+        Text(
+            text = group.hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.nuvio.colors.textMuted,
+        )
     }
+    if (group.labels.isNotEmpty()) {
+        val selectedIndex = group.selectedIndex()
+        group.labels.forEachIndexed { index, label ->
+            OptionRow(
+                label = label,
+                isHighlighted = index == selectedIndex,
+                isEnabled = group.isEnabled(index),
+                onClick = { group.onSelected(index) },
+            )
+        }
+    }
+    group.slider?.let { SliderRow(it) }
 }
 
 @Composable
-private fun OptionRow(label: String, isHighlighted: Boolean, onClick: () -> Unit) {
+private fun SliderRow(slider: ImmersiveSliderOption) {
     val tokens = MaterialTheme.nuvio
     val shape = RoundedCornerShape(12.dp)
-    Text(
-        text = label,
-        style = MaterialTheme.typography.titleMedium,
-        color = if (isHighlighted) MaterialTheme.colorScheme.primary else tokens.colors.textPrimary,
+    val currentValue = slider.value().coerceIn(slider.valueRange.start, slider.valueRange.endInclusive)
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
             .background(tokens.colors.surfaceCard)
-            .then(if (isHighlighted) Modifier.border(2.dp, tokens.colors.focusRing, shape) else Modifier)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = slider.formatValue(currentValue),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                SliderStepButton("−") {
+                    slider.onValueChange((currentValue - slider.step).coerceIn(slider.valueRange.start, slider.valueRange.endInclusive))
+                }
+                SliderStepButton("+") {
+                    slider.onValueChange((currentValue + slider.step).coerceIn(slider.valueRange.start, slider.valueRange.endInclusive))
+                }
+            }
+        }
+        Slider(
+            value = currentValue,
+            onValueChange = { slider.onValueChange(it.coerceIn(slider.valueRange.start, slider.valueRange.endInclusive)) },
+            valueRange = slider.valueRange,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+private fun PlayerScreenRuntime.dismissAllOverlays() {
+    showAudioModal = false
+    showSubtitleModal = false
+    showVideoSettingsModal = false
+    showToolbarCustomizer = false
+    showStreamInfoModal = false
+    showStreamInfo = false
+    showUserRatingSheet = false
+    showSourcesPanel = false
+    showQualityPanel = false
+    showSpeedPanel = false
+    showEpisodesPanel = false
+    showChaptersPanel = false
+    showDiscTitlesPanel = false
+    showLiveChannelsPanel = false
+    showSubmitIntroModal = false
+    showParentalGuide = false
+    if (episodeStreamsPanelState.showStreams) {
+        episodeStreamsPanelState = episodeStreamsPanelState.copy(showStreams = false)
+    }
+}
+
+@Composable
+private fun SliderStepButton(symbol: String, onClick: () -> Unit) {
+    val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .clip(shape)
+            .background(tokens.colors.surface)
+            .border(1.dp, tokens.colors.focusRing.copy(alpha = 0.4f), shape)
+            .questHoverHighlight(shape)
             .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = symbol,
+            style = MaterialTheme.typography.titleMedium,
+            color = tokens.colors.textPrimary,
+        )
+    }
+}
+
+// Faint enough to read as out of reach, strong enough to still be read.
+private const val DISABLED_OPTION_ALPHA = 0.35f
+
+@Composable
+private fun OptionRow(label: String, isHighlighted: Boolean, isEnabled: Boolean, onClick: () -> Unit) {
+    val tokens = MaterialTheme.nuvio
+    val shape = RoundedCornerShape(12.dp)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .sizeIn(minHeight = 48.dp)
+            .alpha(if (isEnabled) 1f else DISABLED_OPTION_ALPHA)
+            .clip(shape)
+            .background(tokens.colors.surfaceCard)
+            .then(if (isHighlighted) Modifier.border(2.dp, tokens.colors.focusRing, shape) else Modifier)
+            .questHoverHighlight(shape, enabled = isEnabled && Stereo3d.cinema != null)
+            .clickable(enabled = isEnabled, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 12.dp),
-    )
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleMedium,
+            color = if (isHighlighted) MaterialTheme.colorScheme.primary else tokens.colors.textPrimary,
+        )
+    }
 }

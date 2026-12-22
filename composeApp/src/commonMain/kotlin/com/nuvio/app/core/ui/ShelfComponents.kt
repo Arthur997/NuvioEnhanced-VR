@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
@@ -42,6 +43,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import com.nuvio.app.features.player.Stereo3d
+import com.nuvio.app.features.player.questHoverHighlight
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.home_view_all
 import nuvio.composeapp.generated.resources.poster_logo_content_description
@@ -162,6 +165,7 @@ fun NuvioPosterCard(
                     shape = cardShape,
                     surface = NuvioCardDepthSurface.Posters,
                 )
+                .questHoverHighlight(cardShape, enabled = (onClick != null || onLongClick != null) && Stereo3d.cinema != null)
                 .posterCardClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
@@ -330,13 +334,16 @@ private fun NuvioViewAllPill(
     val iconSize = if (size == NuvioViewAllPillSize.Compact) NuvioTokens.Icon.sm else tokens.icons.md
     val viewAllText = stringResource(Res.string.home_view_all)
 
+    val pillShape = RoundedCornerShape(NuvioTokens.Radius.xl)
     Box(
         modifier = modifier
-            .size(actionSize)
+            .then(if (Stereo3d.cinema != null && onClick != null) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier)
+            .size(if (Stereo3d.cinema != null && onClick != null) maxOf(48.dp, actionSize) else actionSize)
             .background(
                 color = tokens.colors.surface,
-                shape = RoundedCornerShape(NuvioTokens.Radius.xl),
+                shape = pillShape,
             )
+            .questHoverHighlight(pillShape, enabled = onClick != null && Stereo3d.cinema != null)
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {

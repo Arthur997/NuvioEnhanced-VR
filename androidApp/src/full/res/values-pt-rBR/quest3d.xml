@@ -2,23 +2,28 @@
 <resources>
     <string name="quest3d_surroundings_title">Ambiente</string>
     <string name="quest3d_surroundings_cinema">Cinema</string>
+    <string name="quest3d_surroundings_loft">Loft</string>
+    <string name="quest3d_surroundings_void">Void</string>
     <string name="quest3d_surroundings_passthrough">Minha sala (passthrough)</string>
 
     <string name="quest3d_format_title">Formato da imagem</string>
 
-    <string name="quest3d_floating_size_title">Tamanho da tela flutuante</string>
+    <string name="quest3d_floating_size_title">Tamanho da janela</string>
     <string name="quest3d_floating_size_small">Pequena</string>
     <string name="quest3d_floating_size_medium">Média</string>
     <string name="quest3d_floating_size_large">Grande</string>
     <string name="quest3d_floating_size_huge">Enorme</string>
 
-    <string name="quest3d_floating_distance_title">Distância da tela flutuante</string>
+    <string name="quest3d_floating_distance_title">Distância da janela</string>
     <string name="quest3d_floating_distance_near">Perto</string>
     <string name="quest3d_floating_distance_middle">Média</string>
     <string name="quest3d_floating_distance_far">Longe</string>
 
-    <string name="quest3d_floating_position_title">Posição da tela flutuante</string>
+    <string name="quest3d_floating_position_title">Posição da janela</string>
     <string name="quest3d_floating_position_ahead">Trazer para a minha frente</string>
+    <string name="quest3d_window_bar_options">Opções de ambiente e janela</string>
+    <string name="quest3d_window_bar_recenter">Trazer janela para minha frente</string>
+    <string name="quest3d_window_bar_close">Fechar Nuvio</string>
 
     <string name="quest3d_source_never_started">Este arquivo não pôde ser lido. Volte e escolha outra fonte.</string>
 
@@ -36,10 +41,9 @@
     <string name="quest3d_source_not_decodable">O óculos não consegue decodificar este filme. Volte e escolha outra fonte, sem Dolby Vision.</string>
 
     <string name="quest3d_seat_title">Assento</string>
-    <string name="quest3d_seat_front">Fileira da frente</string>
-    <string name="quest3d_seat_middle">Fileira do meio</string>
-    <string name="quest3d_seat_back">Fileira do fundo</string>
-    <string name="quest3d_seat_screen_only">Só a tela</string>
+    <string name="quest3d_seat_front">Frente</string>
+    <string name="quest3d_seat_middle">Meio</string>
+    <string name="quest3d_seat_back">Fundo</string>
 
     <string name="quest3d_house_light_title">Luz da sala</string>
     <string name="quest3d_house_light_off">Apagada</string>
@@ -47,4 +51,38 @@
     <string name="quest3d_screen_glow_title">Luz da tela</string>
     <string name="quest3d_screen_glow_on">Ligada</string>
     <string name="quest3d_screen_glow_off">Desligada</string>
+    <string name="quest3d_screen_glow_intensity_title">Intensidade da luz da tela</string>
+    <string name="quest3d_screen_glow_intensity_hint">Quanto a tela ilumina paredes e poltronas.</string>
+    <string name="quest3d_surroundings_hint">Onde você assiste.</string>
+    <string name="quest3d_format_hint">Como o filme está empacotado. Troque se a imagem aparecer duplicada.</string>
+    <string name="quest3d_eyes_hint">Troque se o que está perto parecer longe.</string>
+    <string name="quest3d_subtitle_depth_hint">A que distância aparecem, à frente da tela.</string>
+    <string name="quest3d_seat_hint">Distância até a tela.</string>
+    <string name="quest3d_house_light_hint">Brilho das luzes do ambiente.</string>
+    <string name="quest3d_screen_glow_hint">As paredes acompanham as cores do filme.</string>
+
+    <string name="quest3d_screen_shape_title">Formato da tela</string>
+    <string name="quest3d_screen_shape_hint">A tela curva envolve melhor o seu campo de visão.</string>
+    <string name="quest3d_screen_shape_flat">Plana</string>
+    <string name="quest3d_screen_shape_curved">Curva</string>
+
+    <string name="quest3d_passthrough_dim_title">Escurecer ambiente real</string>
+    <string name="quest3d_passthrough_dim_hint">Escurece a sala real ao redor da tela.</string>
+    <string name="quest3d_passthrough_dim_off">Desligado</string>
+
+    <string name="quest3d_auto_dim_lights_title">Apagar luzes ao dar Play</string>
+    <string name="quest3d_auto_dim_lights_hint">Reduz suavemente as luzes da sala durante o filme e acende ao pausar.</string>
+
+    <string name="quest3d_ui_scale_title">Tamanho da interface</string>
+    <string name="quest3d_ui_scale_hint">Aumenta menus e botões para facilitar a mira.</string>
+    <string name="quest3d_ui_scale_default">Padrão (100%)</string>
+    <string name="quest3d_ui_scale_large">Grande (115%)</string>
+
+    <string name="quest3d_dialogue_boost_title">Clareza de voz (Diálogos)</string>
+    <string name="quest3d_dialogue_boost_hint">Reforça o canal central (+4,5 dB) em faixas 5.1 e 7.1.</string>
+    <string name="quest3d_dialogue_boost_normal">Normal</string>
+    <string name="quest3d_dialogue_boost_boosted">Reforçada</string>
+
+    <string name="quest3d_seat_height_title">Altura do assento</string>
+    <string name="quest3d_seat_height_hint">Sobe ou desce a altura da sua visão na sala.</string>
 </resources>

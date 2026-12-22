@@ -407,10 +407,15 @@ internal fun StreamDestination(
                     stream = prepared,
                     sourceAutoSelected = true,
                 )
-                if (playerSettings.externalPlayerEnabled) {
-                    openExternalPlayback(playerLaunch)
+                if (launch.forceExternalPlayer || playerSettings.externalPlayerEnabled) {
+                    val launched = openExternalPlayback(playerLaunch)
                     StreamsRepository.cancelLoading()
                     StreamsRepository.setOverlayVisible(false)
+                    if (launched && !launch.manualSelection) {
+                        onBack()
+                    } else if (!launched) {
+                        reuseNavigated = false
+                    }
                     return@launch
                 }
                 StreamsRepository.clear()
@@ -503,11 +508,14 @@ internal fun StreamDestination(
                 sourceFromLinkCache = true,
                 sourceAutoSelected = true,
             )
-            if (playerSettings.externalPlayerEnabled && cached.clearKeys == null) {
-                openExternalPlayback(playerLaunch)
+            if ((launch.forceExternalPlayer || playerSettings.externalPlayerEnabled) && cached.clearKeys == null) {
+                val launched = openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
-                reuseNavigated = true
+                if (launched) {
+                    reuseNavigated = true
+                    if (!launch.manualSelection) onBack()
+                }
                 return@LaunchedEffect
             }
             StreamsRepository.clear()
@@ -729,10 +737,11 @@ internal fun StreamDestination(
             stream = stream,
             sourceAutoSelected = true,
         )
-        if (playerSettings.externalPlayerEnabled && stream.serverTarget == null && stream.behaviorHints.clearKeys == null) {
-            openExternalPlayback(playerLaunch)
+        if ((launch.forceExternalPlayer || playerSettings.externalPlayerEnabled) && stream.serverTarget == null && stream.behaviorHints.clearKeys == null) {
+            val launched = openExternalPlayback(playerLaunch)
             StreamsRepository.consumeAutoPlay()
             StreamsRepository.cancelLoading()
+            if (launched && !launch.manualSelection) onBack()
             return@LaunchedEffect
         }
         StreamsRepository.consumeAutoPlay()

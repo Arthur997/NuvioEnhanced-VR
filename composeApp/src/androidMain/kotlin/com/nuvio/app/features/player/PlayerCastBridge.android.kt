@@ -559,7 +559,7 @@ private open class PlayerCastAwareController(
 
 @Composable
 internal fun rememberPlayerCastBridge(enabled: Boolean): PlayerCastBridge? {
-    if (!enabled) return null
+    if (!enabled || Stereo3d.cinema != null) return null
     val context = LocalContext.current
     val bridge = remember(context) { PlayerCastBridge(context) }
     DisposableEffect(bridge) {

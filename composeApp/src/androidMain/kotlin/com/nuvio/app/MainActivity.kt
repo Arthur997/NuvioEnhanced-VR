@@ -10,7 +10,10 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.SystemBarStyle
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.nuvio.app.core.auth.AuthStorage
 import com.nuvio.app.core.network.ServerConfigurationStorage
@@ -121,100 +124,23 @@ open class MainActivity : AppCompatActivity() {
         com.nuvio.app.core.ui.background.AppBackgroundStorage.initialize(applicationContext)
         AppIconPlatform.initialize(applicationContext)
         SentrySettingsStorage.initialize(applicationContext)
-        com.nuvio.app.features.plugins.PluginScrapingStorage.initialize(applicationContext)
-        com.nuvio.app.features.cloud.WebDavStorage.initialize(applicationContext)
         SentryInitializer.start(application)
         super.onCreate(savedInstanceState)
         if (com.nuvio.app.features.player.quest3d.Stereo3dAndroid.openCinemaInstead(this)) return // Quest 3D hook
         ProfileBiometricAuth.initialize(this)
-        AutoSyncPreferencesAndroid.initialize(applicationContext) // AutoSync hook
-        AudioSyncFallback.initialize(applicationContext)
         window.setBackgroundDrawableResource(R.color.nuvio_background)
         com.nuvio.app.features.player.quest3d.Stereo3dAndroid.showCinemaBehind(this) // Quest 3D hook
-        SyncClientIdentityStorage.initialize(applicationContext)
-        AddonHttpClientProvider.initialize(applicationContext)
-        AddonStorage.initialize(applicationContext)
-        AuthStorage.initialize(applicationContext)
-        ServerConfigurationStorage.initialize(applicationContext)
-        LibraryStorage.initialize(applicationContext)
-        LiveTvStorage.initialize(applicationContext)
-        AppFileCache.initialize(applicationContext)
-        WatchedStorage.initialize(applicationContext)
-        MetaScreenSettingsStorage.initialize(applicationContext)
-        com.nuvio.app.features.shuffle.EpisodeShuffleStorage.initialize(applicationContext)
-        HomeCatalogSettingsStorage.initialize(applicationContext)
-        PlayerSettingsStorage.initialize(applicationContext)
-        com.nuvio.app.features.player.seekpreview.SeekPreviewAndroid.initialize(applicationContext)
-        PlayerTrackPreferenceStorage.initialize(applicationContext)
-        P2pSettingsStorage.initialize(applicationContext)
-        P2pStreamingEngine.initialize(applicationContext)
-        UsenetPlatform.initialize(applicationContext)
-        ExternalPlayerPlatform.initialize(applicationContext)
-        SubtitleFileCache.initialize(applicationContext)
-        ProfileStorage.initialize(applicationContext)
-        AvatarStorage.initialize(applicationContext)
-        ProfilePinCacheStorage.initialize(applicationContext)
-        MemberAssetStorage.initialize(applicationContext)
-        DiscoverSelectionStorage.initialize(applicationContext)
-        SearchHistoryStorage.initialize(applicationContext)
-        SeasonViewModeStorage.initialize(applicationContext)
-        PosterCardStyleStorage.initialize(applicationContext)
-        CustomPosterUrlStorage.initialize(applicationContext)
-        CardDepthStyleStorage.initialize(applicationContext)
-        DebridSettingsStorage.initialize(applicationContext)
-        TmdbSettingsStorage.initialize(applicationContext)
-        OmdbEpisodeRatingsStorage.initialize(applicationContext)
-        OmdbSettingsStorage.initialize(applicationContext)
-        UserRatingsStorage.initialize(applicationContext)
-        MdbListSettingsStorage.initialize(applicationContext)
-        TraktAuthStorage.initialize(applicationContext)
-        TraktCommentsStorage.initialize(applicationContext)
-        TraktLibraryStorage.initialize(applicationContext)
-        TraktSettingsStorage.initialize(applicationContext)
-        PlatformMdbListAuthPersistence.initialize(applicationContext)
-        ServerStorage.initialize(applicationContext)
-        PlatformMdbListSyncStorage.initialize(applicationContext)
-        PlatformAniListAuthPersistence.initialize(applicationContext)
-        PlatformAniListSyncStorage.initialize(applicationContext)
-        PlatformWeTrakrAuthPersistence.initialize(applicationContext)
-        PlatformWeTrakrSyncStorage.initialize(applicationContext)
-        PlatformPublicMetaDbAuthPersistence.initialize(applicationContext)
-        PlatformPublicMetaDbSyncStorage.initialize(applicationContext)
-        DiscordRpcStorage.initialize(applicationContext)
-        SimklAuthStorage.initialize(applicationContext)
-        SimklSyncStorage.initialize(applicationContext)
-        LibraryDisplaySettingsStorage.initialize(applicationContext)
-        LibraryReleaseScheduleStorage.initialize(applicationContext)
-        ContinueWatchingPreferencesStorage.initialize(applicationContext)
-        ResumePromptStorage.initialize(applicationContext)
-        ContinueWatchingEnrichmentStorage.initialize(applicationContext)
-        EpisodeReleaseNotificationsStorage.initialize(applicationContext)
-        CalendarStorage.initialize(applicationContext)
-        WatchProgressStorage.initialize(applicationContext)
-        StreamLinkCacheStorage.initialize(applicationContext)
-        SmartStreamSettingsStorage.initialize(applicationContext)
-        WatchedThresholdStorage.initialize(applicationContext)
-        StreamBadgeSettingsStorage.initialize(applicationContext)
-        BingeGroupCacheStorage.initialize(applicationContext)
-        ProfileTitleFactsStorage.initialize(applicationContext)
-        PluginStorage.initialize(applicationContext)
-        CollectionMobileSettingsStorage.initialize(applicationContext)
-        CollectionStorage.initialize(applicationContext)
-        DownloadsStorage.initialize(applicationContext)
-        DownloadsStoragePlatform.initialize(applicationContext)
-        DownloadsPlatformDownloader.initialize(applicationContext)
-        DownloadsLiveStatusPlatform.initialize(applicationContext)
-        DownloadsSettingsStorage.initialize(applicationContext)
-        DownloadNetworkGuard.initialize(applicationContext)
-        AndroidAppUpdaterPlatform.initialize(applicationContext)
-        PlatformLocalAccountDataCleaner.initialize(applicationContext)
-        EpisodeReleaseNotificationPlatform.initialize(applicationContext)
-        EpisodeReleaseNotificationPlatform.bindActivity(this)
+        val storageInit = PlatformStorageBootstrap.ensureInitializedAsync(applicationContext)
 
-        if (StartupPreloader.isComplete) {
+        if (PlatformStorageBootstrap.isComplete && StartupPreloader.isComplete) {
+            EpisodeReleaseNotificationPlatform.bindActivity(this)
             showContent()
         } else {
             startupScope.launch {
+                storageInit.await()
+                if (!isFinishing && !isDestroyed) {
+                    EpisodeReleaseNotificationPlatform.bindActivity(this@MainActivity)
+                }
                 StartupPreloader.awaitReady()
                 if (!isFinishing && !isDestroyed) showContent()
             }
@@ -223,11 +149,25 @@ open class MainActivity : AppCompatActivity() {
 
     private fun showContent() {
         handleIncomingAppIntent(intent)
+        com.nuvio.app.features.player.Stereo3d.bindAppUrlHandler { url ->
+            runOnUiThread { handleAppUrl(url) }
+        }
         setContent {
-            val sheetBackdropSource = rememberNuvioBackdrop()
-            val sheetBackdrop = remember(sheetBackdropSource) { NuvioSheetBackdrop(sheetBackdropSource) }
-            NuvioSheetBackdropHost(sheetBackdrop = sheetBackdrop) {
-                App()
+            val baseDensity = LocalDensity.current
+            val uiScale = if (com.nuvio.app.features.player.Stereo3d.cinema != null) {
+                com.nuvio.app.features.player.Stereo3d.uiScaleFactor
+            } else {
+                1f
+            }
+            val effectiveDensity = remember(baseDensity, uiScale) {
+                Density(baseDensity.density * uiScale, baseDensity.fontScale)
+            }
+            CompositionLocalProvider(LocalDensity provides effectiveDensity) {
+                val sheetBackdropSource = rememberNuvioBackdrop()
+                val sheetBackdrop = remember(sheetBackdropSource) { NuvioSheetBackdrop(sheetBackdropSource) }
+                NuvioSheetBackdropHost(sheetBackdrop = sheetBackdrop) {
+                    App()
+                }
             }
         }
         contentReady = true
@@ -253,6 +193,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        com.nuvio.app.features.player.Stereo3d.bindAppUrlHandler(null)
         startupScope.cancel()
         EpisodeReleaseNotificationPlatform.unbindActivity(this)
         super.onDestroy()

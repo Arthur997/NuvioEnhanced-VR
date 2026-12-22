@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
@@ -160,7 +161,9 @@ internal fun PlayerToolbar(
         Spacer(Modifier.width(8.dp))
         NuvioBackButton(
             onClick = onBack,
-            modifier = Modifier.playerLiquidGlass(CircleShape, refractionHeight = 8.dp, refractionAmount = 12.dp),
+            modifier = Modifier
+                .playerLiquidGlass(CircleShape, refractionHeight = 8.dp, refractionAmount = 12.dp)
+                .questHoverHighlight(CircleShape),
             shape = CircleShape,
             containerColor = Color.Transparent,
             contentColor = Color.White,
@@ -368,13 +371,14 @@ internal fun PlayerControlActions(
             }
             Box(
                 modifier = Modifier
-                    .height(44.dp)
+                    .height(if (Stereo3d.cinema != null) 48.dp else 44.dp)
                     .widthIn(min = 48.dp)
                     .playerLiquidGlass(
                         shape = PlayerGlassCapsule,
                         refractionHeight = 6.dp,
                         refractionAmount = 8.dp,
                     )
+                    .questHoverHighlight(PlayerGlassCapsule)
                     .clickable(
                         role = Role.Button,
                         onClickLabel = stringResource(
@@ -408,7 +412,13 @@ private fun PlayerAction(
     iconSize: Dp = 24.dp,
     tint: Color = Color.White,
 ) {
-    IconButton(onClick = onClick, modifier = Modifier.size(48.dp)) {
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .size(48.dp)
+            .questHoverHighlight(CircleShape),
+    ) {
         if (painter != null) {
             Icon(painter, description, tint = tint, modifier = Modifier.size(iconSize))
         } else if (icon != null) {

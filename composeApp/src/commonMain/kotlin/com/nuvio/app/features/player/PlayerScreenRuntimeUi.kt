@@ -718,7 +718,25 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || activeStream?.behaviorHints?.clearKeys != null }
                 ?.let { openExternal ->
                 {
-                    val loadedSubtitles = addonSubtitles
+                    val preferredLang = playerSettingsUiState.preferredSubtitleLanguage
+                    val secondaryLang = playerSettingsUiState.secondaryPreferredSubtitleLanguage
+                    val activeSelectedId = selectedAddonSubtitleId
+                    val activeSubtitle = activeSelectedId?.let { id ->
+                        addonSubtitles.firstOrNull { it.selectionKey == id || it.url == id }
+                    }
+                    val matchingSubtitles = addonSubtitles.filter { sub ->
+                        sub.url != activeSubtitle?.url && (
+                            (!preferredLang.equals(SubtitleLanguageOption.NONE, ignoreCase = true) &&
+                                languageMatchesPreference(sub.language, preferredLang)) ||
+                                (secondaryLang != null && languageMatchesPreference(sub.language, secondaryLang))
+                            )
+                    }
+                    val prioritizedSubtitles = buildList {
+                        if (activeSubtitle != null) add(activeSubtitle)
+                        addAll(matchingSubtitles)
+                        if (isEmpty()) addAll(addonSubtitles)
+                    }.distinctBy { it.url }.take(8)
+                    val loadedSubtitles = prioritizedSubtitles
                         .takeIf { it.isNotEmpty() }
                         ?.map { sub ->
                             SubtitleInput(
@@ -730,6 +748,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                                 lang = sub.language,
                             )
                         }
+                    playerController?.pause()
                     PlayerStreamsRepository.pauseSearchForPlayback()
                     openExternal(
                         ExternalPlayerPlaybackRequest(

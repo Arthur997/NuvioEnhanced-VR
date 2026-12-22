@@ -9,6 +9,7 @@ import android.media.MediaCodecInfo.CodecProfileLevel
 import android.media.MediaCodecList
 import android.os.Build
 import android.view.Display
+import com.nuvio.app.features.player.Stereo3d
 
 internal object SmartStreamDeviceContext {
     var context: Context? = null
@@ -30,21 +31,31 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
     val shortSide = minOf(width, height)
     val configuration = context?.resources?.configuration
     val smallestWidthDp = configuration?.smallestScreenWidthDp ?: (shortSide / metrics.density).toInt()
-    val externalDisplay = (displayManager?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.size ?: 0) > 0
+    val isHeadset = Stereo3d.cinema != null
+    val externalDisplay = !isHeadset &&
+        (displayManager?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.size ?: 0) > 0
     val decoders = hardwareVideoDecoders()
     val hevcDecoders = decoders.filter { it.supports(MIME_HEVC) }
     val av1Decoders = decoders.filter { it.supports(MIME_AV1) }
     val decodes4k = hevcDecoders.any { it.decodes4k(MIME_HEVC, CodecProfileLevel.HEVCProfileMain10) } ||
         av1Decoders.any { it.decodes4k(MIME_AV1, CodecProfileLevel.AV1ProfileMain10) }
+    // Quest lenses display SDR and its Dolby Vision decoder service is unavailable; reporting an
+    // SDR profile avoids misleading Smart Stream UI badges and false HDR ranking bonuses.
+    val hdrFormats = if (isHeadset) {
+        emptySet()
+    } else {
+        displayHdrFormats(display, hasDolbyVisionDecoder = decoders.any { it.supports(MIME_DOLBY_VISION) })
+    }
     return SmartScreenInfo(
         longSidePx = longSide,
         shortSidePx = shortSide,
-        hdrFormats = displayHdrFormats(display, hasDolbyVisionDecoder = decoders.any { it.supports(MIME_DOLBY_VISION) }),
+        hdrFormats = hdrFormats,
         hevcHardware = hevcDecoders.isNotEmpty(),
         av1Hardware = av1Decoders.isNotEmpty(),
         decodes4k = decodes4k,
         externalDisplay = externalDisplay,
-        isTablet = smallestWidthDp >= 600 ||
+        isTablet = isHeadset ||
+            smallestWidthDp >= 600 ||
             ((configuration?.screenLayout ?: 0) and Configuration.SCREENLAYOUT_SIZE_MASK) >= Configuration.SCREENLAYOUT_SIZE_LARGE,
     )
 }

@@ -205,6 +205,7 @@ internal fun MainTabsDestination(
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
                     )
                 }
+                com.nuvio.app.features.player.CinemaOptionsOverApp() // Quest 3D hook
             }
         }
     }
@@ -288,6 +289,7 @@ internal fun mainFloatingNavigationItems(
             ),
         )
     }
+    com.nuvio.app.features.player.cinemaNavigationItem()?.let { add(it) } // Quest 3D hook
     add(
         FloatingNavigationItem(
             selected = highlightedTab == AppScreenTab.Settings,

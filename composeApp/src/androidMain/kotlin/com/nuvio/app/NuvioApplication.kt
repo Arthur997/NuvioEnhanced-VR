@@ -31,6 +31,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
     override fun onCreate() {
         super.onCreate()
         DnsPlatform.initialize(this)
+        PlatformStorageBootstrap.ensureInitializedAsync(this)
     }
 
     override fun newImageLoader(context: android.content.Context): ImageLoader {

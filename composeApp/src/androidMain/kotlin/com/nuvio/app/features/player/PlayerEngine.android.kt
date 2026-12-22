@@ -10,9 +10,11 @@ import android.net.Uri
 import android.util.Log
 import android.util.TypedValue
 import android.graphics.RectF
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.SystemClock
+import android.view.Surface
 import android.view.View
 import android.view.ViewGroup.LayoutParams.MATCH_PARENT
 import android.widget.Toast
@@ -103,8 +105,10 @@ import com.nuvio.app.features.player.anime.AnimeShaders
 import com.nuvio.app.features.player.bluray.BlurayPlaybackSession
 import com.nuvio.app.features.player.swdecoder.SoftwareVideoRenderer
 import com.nuvio.app.features.player.quest3d.LocalStereoVideoSurface
+import com.nuvio.app.features.player.quest3d.LocalStereoVideoSurfaceSize
 import com.nuvio.app.features.player.quest3d.bindStereoVideoOutput
 import com.nuvio.app.features.player.quest3d.forStereoOutput
+import com.nuvio.app.features.player.quest3d.matchFilmFrameRate
 import com.nuvio.app.features.autosync.rememberLibmpvAutoSyncCoordinator
 import com.nuvio.app.R
 import com.nuvio.app.core.logging.InAppLogger
@@ -443,8 +447,14 @@ private fun ExoPlayerSurface(
         FractionResumeHold(initialProgressFraction.resumeStartFraction(initialPositionMs ?: 0L))
     }
     val effectiveDecoderPriority = decoderPriorityOverride ?: playerSettings.decoderPriority
+    val allowSpatialMultichannel = context.isQuestSpatializerActive() &&
+        !context.isMediaOutputBluetooth() &&
+        !Stereo3d.dialogueBoostEnabled
     val volumeBoostAudioProcessor = remember(playerSourceKey) {
-        PlayerOutputAudioProcessor(stereoDownmixEnabled = !playerSettings.androidAudioPassthroughEnabled)
+        PlayerOutputAudioProcessor(
+            stereoDownmixEnabled = !playerSettings.androidAudioPassthroughEnabled && !allowSpatialMultichannel,
+            dialogueBoostProvider = { Stereo3d.dialogueBoostEnabled },
+        )
     }
 
     var resolvedMediaItem by remember(playerSourceKey, externalSubtitles) {
@@ -2067,6 +2077,8 @@ private fun LibmpvPlayerSurface(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val stereoSurface = LocalStereoVideoSurface.current // Quest 3D hook
+    val stereoSurfaceSize = LocalStereoVideoSurfaceSize.current // Quest 3D hook
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
     val latestPlayWhenReady = rememberUpdatedState(playWhenReady)
@@ -2160,6 +2172,8 @@ private fun LibmpvPlayerSurface(
                 }
             }
         }
+        var reportedMpvFps: Float? = null
+        var reportedContainerFps = false
         val observer = object : MPV.EventObserver {
             override fun eventProperty(property: String) {
                 if (property == "sub-text" || property == "sid") view.updateStyledSubtitle()
@@ -2196,6 +2210,16 @@ private fun LibmpvPlayerSurface(
                 if (property == "duration" || property == "time-pos" || property == "speed") {
                     dispatchSnapshot()
                 }
+                if (Stereo3d.cinema != null && (property == "container-fps" || property == "estimated-vf-fps") && value > 0.0) {
+                    if (property == "container-fps" || !reportedContainerFps) {
+                        val rate = matchFilmFrameRate(value.toFloat())
+                        if (rate != null && rate != reportedMpvFps) {
+                            reportedMpvFps = rate
+                            if (property == "container-fps") reportedContainerFps = true
+                            Stereo3d.cinema?.onVideoFrameRateMeasured(rate)
+                        }
+                    }
+                }
             }
             override fun eventProperty(property: String, value: MPVNode) {
                 when (property) {
@@ -2212,6 +2236,8 @@ private fun LibmpvPlayerSurface(
             override fun event(eventId: Int, data: MPVNode) {
                 when (eventId) {
                     MPV.mpvEvent.MPV_EVENT_START_FILE -> {
+                        reportedMpvFps = null
+                        reportedContainerFps = false
                         view.onFileStarted()
                         errorLog.clear()
                         startupErrorReported.set(false)
@@ -2411,6 +2437,14 @@ private fun LibmpvPlayerSurface(
         playerViewRef?.setControlsVisible(controlsVisible)
     }
 
+    LaunchedEffect(playerViewRef, stereoSurface, stereoSurfaceSize) {
+        playerViewRef?.updateExternalSurface(stereoSurface, stereoSurfaceSize)
+    }
+
+    LaunchedEffect(playerViewRef, Stereo3d.dialogueBoostEnabled) {
+        playerViewRef?.applyDialogueBoost(Stereo3d.dialogueBoostEnabled)
+    }
+
     LaunchedEffect(playerViewRef) {
         val view = playerViewRef ?: return@LaunchedEffect
         PlayerSettingsRepository.uiState
@@ -2563,6 +2597,8 @@ private fun LibmpvPlayerSurface(
                         upscaleEnabled = animeUpscaleEnabled,
                         lineSharpenEnabled = animeLineSharpenEnabled,
                     ),
+                    externalSurface = stereoSurface,
+                    externalSurfaceSize = stereoSurfaceSize,
                 ).apply {
                     layoutParams = android.view.ViewGroup.LayoutParams(MATCH_PARENT, MATCH_PARENT)
                     keepScreenOn = false
@@ -2575,6 +2611,7 @@ private fun LibmpvPlayerSurface(
                         latestOnError.value(error.localizedMessage ?: "libmpv unavailable")
                     }
                     setControlsVisible(controlsVisible)
+                    applyDialogueBoost(Stereo3d.dialogueBoostEnabled)
                     playerViewRef = this
                 }
             },
@@ -2613,7 +2650,9 @@ private class NuvioLibmpvView(
     private val hardwareDecodingEnabled: Boolean,
     private val yuv420pEnabled: Boolean,
     private val animeShaderPaths: List<String>,
-) : MpvSurfaceView(context, videoOutput.mpvValue), MpvAudioSyncHost {
+    externalSurface: Surface? = null,
+    externalSurfaceSize: IntSize? = null,
+) : MpvSurfaceView(context, videoOutput.mpvValue, externalSurface, externalSurfaceSize), MpvAudioSyncHost {
     @Volatile
     private var activeAnimeShaderPaths = animeShaderPaths
 
@@ -2747,13 +2786,26 @@ private class NuvioLibmpvView(
     }
 
     override fun initOptions() {
+        val isHeadset = Stereo3d.cinema != null
+        val hwdecValue = when {
+            !hardwareDecodingEnabled -> "no"
+            isHeadset -> "mediacodec-copy"
+            else -> "auto"
+        }
         InAppLogger.info(
             "MPV/Android",
-            "Initializing libmpv vo=${videoOutput.mpvValue} hwdec=${if (hardwareDecodingEnabled) "auto" else "no"} yuv420p=$yuv420pEnabled " +
+            "Initializing libmpv vo=${if (isHeadset) "gpu" else videoOutput.mpvValue} hwdec=$hwdecValue yuv420p=$yuv420pEnabled " +
                 "animeShaders=${animeShaderPaths.joinToString(",") { it.substringAfterLast('/') }.ifEmpty { "none" }}",
         )
         mpv.command("apply-profile", "fast")
-        mpv.setOptionString("hwdec", if (hardwareDecodingEnabled) "auto" else "no")
+        mpv.setOptionString("hwdec", hwdecValue)
+        if (isHeadset) {
+            // Tone-map HDR10 / Dolby Vision cleanly to SDR on Adreno GPUs inside Meta Quest.
+            mpv.setOptionString("tone-mapping", "bt.2446a").logIfMpvError("tone-mapping")
+            mpv.setOptionString("target-prim", "bt.709").logIfMpvError("target-prim")
+            mpv.setOptionString("target-trc", "srgb").logIfMpvError("target-trc")
+            mpv.setOptionString("hdr-compute-peak", "no").logIfMpvError("hdr-compute-peak")
+        }
         if (yuv420pEnabled) {
             mpv.setOptionString("vf", "format=yuv420p")
         }
@@ -2806,6 +2858,8 @@ private class NuvioLibmpvView(
             "audio-params" to MPV.mpvFormat.MPV_FORMAT_NODE,
             "sid" to MPV.mpvFormat.MPV_FORMAT_INT64,
             "sub-text" to MPV.mpvFormat.MPV_FORMAT_STRING,
+            "container-fps" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
+            "estimated-vf-fps" to MPV.mpvFormat.MPV_FORMAT_DOUBLE,
         )
         props.forEach { (name, format) -> mpv.observeProperty(name, format) }
     }
@@ -3263,6 +3317,19 @@ private class NuvioLibmpvView(
                         append(mpv.getPropertyNode("audio-params")?.toMpvNodeSummary() ?: "unknown")
                     }
                 }.getOrDefault("unavailable")
+            }
+        }
+    }
+
+    fun applyDialogueBoost(enabled: Boolean) {
+        executeMpv {
+            runCatching { mpv.command("af", "remove", MPV_DIALOGUE_BOOST_LABEL) }
+            if (enabled) {
+                mpv.command(
+                    "af",
+                    "add",
+                    "$MPV_DIALOGUE_BOOST_LABEL:lavfi=[aresample=ochl=stereo:clev=1.68:slev=0.707,alimiter=limit=0.94:attack=1:release=150:level=0]",
+                )
             }
         }
     }
@@ -4967,9 +5034,19 @@ internal fun playerBoostLinearGain(level: Float): Float {
 
 private const val PLAYER_MAX_BOOST_DB = 12f
 private const val LIBMPV_VOLUME_MAX = 200
+private const val MPV_DIALOGUE_BOOST_LABEL = "@nuvio_dialogue"
+
+private fun Context.isQuestSpatializerActive(): Boolean {
+    if (Stereo3d.cinema == null) return false
+    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S_V2) return false
+    val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+    val spatializer = runCatching { audioManager.spatializer }.getOrNull() ?: return false
+    return spatializer.isAvailable && spatializer.isEnabled
+}
 
 private class PlayerOutputAudioProcessor(
     private val stereoDownmixEnabled: Boolean,
+    private val dialogueBoostProvider: () -> Boolean = { false },
 ) : BaseAudioProcessor() {
     @Volatile
     var level: Float = 1f
@@ -5002,8 +5079,13 @@ private class PlayerOutputAudioProcessor(
         val frames = input.remaining() / (2 * inputChannels)
         val output = replaceOutputBuffer(frames * outputChannels * 2).order(ByteOrder.nativeOrder())
         val gain = playerBoostLinearGain(level)
+        val centerGain = if (dialogueBoostProvider() && (inputChannels == 6 || inputChannels == 8)) {
+            DIALOGUE_BOOST_CENTER_GAIN
+        } else {
+            1f
+        }
 
-        if (!downmix && gain == 1f && limiterGain >= 1f) {
+        if (!downmix && gain == 1f && centerGain == 1f && limiterGain >= 1f) {
             val bytes = frames * inputChannels * 2
             val slice = input.duplicate()
             slice.limit(slice.position() + bytes)
@@ -5012,9 +5094,12 @@ private class PlayerOutputAudioProcessor(
             repeat(frames) {
                 if (downmix) {
                     readFrame(input, inputChannels)
-                    downmixToStereo(inputChannels)
+                    downmixToStereo(inputChannels, centerGain)
                 } else {
                     readFrame(input, inputChannels)
+                    if (centerGain != 1f) {
+                        frame[2] *= centerGain
+                    }
                 }
                 val frameGain = gain
                 var peak = 0f
@@ -5049,10 +5134,10 @@ private class PlayerOutputAudioProcessor(
         }
     }
 
-    private fun downmixToStereo(channels: Int) {
+    private fun downmixToStereo(channels: Int, centerGain: Float) {
         val frontLeft = frame[0]
         val frontRight = frame[1]
-        val center = frame[2]
+        val center = frame[2] * centerGain
         var surroundLeft = frame[4]
         var surroundRight = frame[5]
         if (channels == 8) {
@@ -5079,6 +5164,8 @@ private class PlayerOutputAudioProcessor(
         const val LIMITER_RELEASE_SECONDS = 0.15f
         const val SURROUND_COEFFICIENT = 0.707f
         const val DOWNMIX_SCALE = 0.8f
+        // +4.5 dB center-channel boost for clearer dialogue in 5.1/7.1 mixes.
+        const val DIALOGUE_BOOST_CENTER_GAIN = 1.68f
     }
 }
 

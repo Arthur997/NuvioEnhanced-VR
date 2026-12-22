@@ -120,7 +120,9 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     if (sourceFallbackJob?.isActive == true) return true
     val settings = playerSettingsUiState
     if (!settings.streamAutoPlayFallbackActive) return false
-    if (!isIos && settings.autoSwitchPlaybackEngineOnError && Stereo3d.cinema == null) return false // Quest 3D hook: one engine there
+    if (!isIos && settings.autoSwitchPlaybackEngineOnError &&
+        (Stereo3d.cinema == null || message?.contains("DECOD", ignoreCase = true) == true)
+    ) return false // Quest 3D: allow ExoPlayer -> Libmpv failover on decoder errors
     if (initialLoadCompleted) return false
     val failedUrl = activeSourceUrl
     if (failedUrl.isBlank() || failedUrl != autoSelectedSourceUrl) return false

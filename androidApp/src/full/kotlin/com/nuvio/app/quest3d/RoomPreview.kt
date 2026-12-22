@@ -23,6 +23,8 @@ private const val FRAME_RATE_EXTRA = "fps"
 private const val LAYOUT_EXTRA = "layout"
 private const val SWAPPED_EYES_EXTRA = "swapEyes"
 private const val SUBTITLE_DEPTH_EXTRA = "subtitles"
+private const val MODEL_EXTRA = "model"
+private const val GLOW_MODEL_EXTRA = "glowModel"
 
 /**
  * The empty room, for checking the model without the app or a film. The view can be set from
@@ -31,8 +33,12 @@ private const val SUBTITLE_DEPTH_EXTRA = "subtitles"
  *   adb shell am start -n <package>/com.nuvio.app.quest3d.Quest3dActivity --ez preview true \
  *       --es seat Front --es light High --es surroundings Passthrough \
  *       --es size Small --es distance Far --es video /sdcard/Android/data/<package>/files/film.mp4 \
- *       --es screen Direct --ef fps 30
+ *       --es screen Direct --ef fps 30 --es model /sdcard/Android/data/<package>/files/room.glb
  *
+ * [modelPath] shows a model file in place of the one the app ships for the room, and
+ * [glowModelsPath] (--es glowModel) others in place of its shell of light: the start of their
+ * path, to which left.glb, right.glb, top.glb and bottom.glb are added. So a room can be
+ * reworked without building the app again.
  * [videoPath] plays a file on the screen instead of the test card and [picturePath] shows a still
  * (--es picture, a frame packed the way --es layout says), [videoScreen] builds the screen
  * another way and [framesPerSecond] stands in for a film of that rate: together they show what
@@ -53,6 +59,8 @@ internal class RoomPreview(
     val layout: StereoLayout,
     val areEyesSwapped: Boolean,
     val subtitleDepth: SubtitleDepth?,
+    val modelPath: String?,
+    val glowModelsPath: String?,
 )
 
 /** Null for an ordinary start of the screen. */
@@ -71,6 +79,8 @@ internal fun Intent.roomPreview(): RoomPreview? =
         layout = StereoLayout.entries.firstOrNull { it.name == getStringExtra(LAYOUT_EXTRA) } ?: StereoLayout.SideBySide,
         areEyesSwapped = getBooleanExtra(SWAPPED_EYES_EXTRA, false),
         subtitleDepth = SubtitleDepth.entries.firstOrNull { it.name == getStringExtra(SUBTITLE_DEPTH_EXTRA) },
+        modelPath = getStringExtra(MODEL_EXTRA),
+        glowModelsPath = getStringExtra(GLOW_MODEL_EXTRA),
     )
 
 private const val TEST_CARD_TAG = "Quest3dPreview"

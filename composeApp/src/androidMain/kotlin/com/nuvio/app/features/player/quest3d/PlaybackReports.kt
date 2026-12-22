@@ -5,9 +5,13 @@ package com.nuvio.app.features.player.quest3d
 import android.media.MediaCodecList
 import android.os.Build
 import android.os.Handler
+import androidx.media3.common.C
+import androidx.media3.common.Format
 import androidx.media3.common.Player
+import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DecoderCounters
+import androidx.media3.exoplayer.DecoderReuseEvaluation
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.analytics.AnalyticsListener
 import com.nuvio.app.features.player.Stereo3d
@@ -31,39 +35,88 @@ private const val FRAME_RATE_TOLERANCE = 1f
 
 private val watchedPlayers = WeakHashMap<ExoPlayer, Unit>()
 
+/** Snaps a container or measured frame rate to a standard cinema rate, or null if unknown. */
+internal fun matchFilmFrameRate(framesPerSecond: Float): Float? {
+    if (!framesPerSecond.isFinite() || framesPerSecond <= 0f) return null
+    return FILM_FRAME_RATES.firstOrNull { abs(it - framesPerSecond) <= FRAME_RATE_TOLERANCE }
+}
+
 /** Reports on [player] to the cinema from now on. Safe to call again for the same player. */
 internal fun reportPlaybackToCinema(player: ExoPlayer) {
     if (watchedPlayers.put(player, Unit) != null) return
-    player.addListener(FrameRateMeter(player))
-    player.addAnalyticsListener(SoftwareDecoderWatch)
+    val meter = FrameRateMeter(player)
+    player.addListener(meter)
+    player.addAnalyticsListener(CinemaAnalyticsWatch(meter))
 }
 
 /**
- * Matroska files do not state a frame rate, so it is counted: the frames the decoder hands over
- * during a few seconds of steady playback. Counted once per decoder, which is once per film.
+ * Prefers immediate frame rate detection from [Format.frameRate] (frame 0). Falls back to counting
+ * decoded frames over a few seconds only for containers such as Matroska that omit frame rate.
  */
 private class FrameRateMeter(private val player: ExoPlayer) : Player.Listener {
     private val handler = Handler(player.applicationLooper)
     private var measuredCounters: DecoderCounters? = null
+    private var formatMeasured = false
+    private var lastReportedRate: Float? = null
+
+    fun onVideoFormatFrameRate(frameRate: Float) {
+        val rate = matchFilmFrameRate(frameRate)
+        if (rate != null) {
+            formatMeasured = true
+            handler.removeCallbacksAndMessages(null)
+            measuredCounters = player.videoDecoderCounters
+            if (lastReportedRate != rate) {
+                lastReportedRate = rate
+                Stereo3d.cinema?.onVideoFrameRateMeasured(rate)
+            }
+        } else {
+            formatMeasured = false
+        }
+    }
+
+    override fun onTracksChanged(tracks: Tracks) {
+        val selectedVideoFormat = tracks.groups
+            .firstOrNull { it.type == C.TRACK_TYPE_VIDEO && it.isSelected }
+            ?.let { group ->
+                (0 until group.length).firstOrNull { group.isTrackSelected(it) }?.let(group::getTrackFormat)
+            }
+        if (selectedVideoFormat != null && selectedVideoFormat.frameRate > 0f) {
+            onVideoFormatFrameRate(selectedVideoFormat.frameRate)
+        } else {
+            formatMeasured = false
+        }
+    }
 
     override fun onIsPlayingChanged(isPlaying: Boolean) {
         handler.removeCallbacksAndMessages(null)
-        if (isPlaying) handler.postDelayed({ count(countsLeft = MOST_COUNTS, previousRate = null) }, SETTLING_MS)
+        if (isPlaying && !formatMeasured) {
+            val currentFormatRate = player.videoFormat?.frameRate ?: Format.NO_VALUE.toFloat()
+            if (currentFormatRate > 0f) {
+                onVideoFormatFrameRate(currentFormatRate)
+                if (formatMeasured) return
+            }
+            handler.postDelayed({ count(countsLeft = MOST_COUNTS, previousRate = null) }, SETTLING_MS)
+        }
     }
 
     private fun count(countsLeft: Int, previousRate: Float?) {
+        if (formatMeasured) return
         val counters = player.videoDecoderCounters ?: return
         if (counters === measuredCounters || countsLeft == 0) return
         val framesAtStart = counters.framesHandedOver()
         handler.postDelayed({
+            if (formatMeasured) return@postDelayed
             // A change of decoder in between means another film: its own count is on its way.
             if (player.videoDecoderCounters === counters) {
                 val framesPerSecond =
                     (counters.framesHandedOver() - framesAtStart) * 1_000f / COUNTING_MS / player.playbackParameters.speed
-                val rate = FILM_FRAME_RATES.firstOrNull { abs(it - framesPerSecond) <= FRAME_RATE_TOLERANCE }
+                val rate = matchFilmFrameRate(framesPerSecond)
                 if (rate != null && rate == previousRate) {
                     measuredCounters = counters
-                    Stereo3d.cinema?.onVideoFrameRateMeasured(rate)
+                    if (lastReportedRate != rate) {
+                        lastReportedRate = rate
+                        Stereo3d.cinema?.onVideoFrameRateMeasured(rate)
+                    }
                 } else {
                     count(countsLeft - 1, rate)
                 }
@@ -77,8 +130,16 @@ private fun DecoderCounters.framesHandedOver(): Int {
     return renderedOutputBufferCount + droppedBufferCount + skippedOutputBufferCount
 }
 
-/** A film the chip cannot decode falls to software, which a headset does not keep up with. */
-private object SoftwareDecoderWatch : AnalyticsListener {
+/** Watches instant video format frame rate and software decoder fallback. */
+private class CinemaAnalyticsWatch(private val meter: FrameRateMeter) : AnalyticsListener {
+    override fun onVideoInputFormatChanged(
+        eventTime: AnalyticsListener.EventTime,
+        format: Format,
+        decoderReuseEvaluation: DecoderReuseEvaluation?,
+    ) {
+        meter.onVideoFormatFrameRate(format.frameRate)
+    }
+
     override fun onVideoDecoderInitialized(
         eventTime: AnalyticsListener.EventTime,
         decoderName: String,

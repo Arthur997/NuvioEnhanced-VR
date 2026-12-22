@@ -27,6 +27,10 @@ subtitles and your place saved.
 
 ## Screenshots
 
+| Upgraded Cinema with reactive screen glow | New Japanese Loft room |
+|---|---|
+| <img src="prints/cinema_v2.png" alt="Upgraded virtual cinema with leather seats and real-time screen glow" /> | <img src="prints/loft.png" alt="Japanese loft room with shoji screens, tatami and reactive screen lighting" /> |
+
 | The catalogue, inside the cinema | A film in your own room |
 |---|---|
 | <img src="prints/catalogo.png" alt="The Nuvio catalogue on a panel inside the virtual cinema" /> | <img src="prints/pass.png" alt="A film on a floating screen over the real room, through passthrough" /> |
@@ -50,43 +54,35 @@ and keeps its own account and settings. Later versions are offered inside the ap
 
 Everything below is reached from the **Cinema** button, the armchair beside the screen, unless it says otherwise.
 
-### Cinema
+### Cinema & Rooms
 
-- **Opens in the cinema.** You browse Nuvio on a panel inside the room. Picking a film puts it on the cinema screen,
-  with the regular player controls over it.
-- **Seat.** Front, middle or back row, or the screen alone in the dark.
-- **Always in the seat.** Wherever you sit or face when the app opens, you start in the seat, at eye height, looking
-  at the screen. Recentring from the headset, or taking it off and on, puts you back.
-- **Room lights.** House lights from off to full.
-- **Light from the screen.** The walls, ceiling, stage and the wall around the picture pick up the colours of the
-  film as it plays, fading with distance, and follow a scene cut at once.
+- **Three virtual environments.** Choose between the upgraded **Cinema** (leather seats, acoustic panels, warm sconces), the new **Loft** (Japanese room with shoji screens, tatami and two viewing distances), or **Void** (screen alone in the dark).
+- **Curved or flat screen.** Switch live between a flat screen and an IMAX-style curved cylindrical screen in **every** environment, including Passthrough.
+- **Always centered.** Wherever you sit or face when the app opens, you start in the seat at eye height looking straight at the screen—and switching rooms, rows or seat height keeps your view locked without drifting off-center.
+- **Seat & eye height.** Front, middle or back row, plus a continuous **Seat height** slider (-30 cm to +30 cm).
+- **Continuous lighting & auto-dim.** Fine-grained sliders for **Room lights** (0–100%) and **Screen light intensity** (10–300%), with automatic smooth house-light dimming when a film plays and brightening when paused.
+- **Real-time screen glow.** Custom room shader samples the live video mipmap so walls, ceiling, floor and leather seats pick up the film's exact colors with zero lag; turning Screen glow off switches live to a direct compositor layer with hardware super-sampling and sharpening (`HIGHEST_QUALITY`) for lower GPU usage.
 
-### Your own room
+### Your own room (Passthrough)
 
-- **Passthrough.** Your real room through the headset cameras, with the app and the film on a floating screen.
-  3D works here too.
-- **A free window.** Grab the screen by its handle to put it anywhere; drag a corner to make it any size.
-- **Size and distance presets**, and **bring it in front of me** when you have lost it.
+- **Passthrough & dimmer.** Watch in your real room through the headset cameras—2D or stereoscopic 3D—with a continuous **Room dim** slider (0–90%) to darken your surroundings for higher contrast.
+- **Clean upright floating window.** Grab the centered white bar below the screen (or any edge) to move it smoothly while staying upright, drag any corner to resize freely, or switch to **Curved** mode.
+- **Bed Mode.** Use **Bring in front of me** while lying down looking up (>18°) to place the screen comfortably overhead with zero roll in Passthrough or Void.
 
 ### 3D
 
-- **Stereoscopic 3D.** Side-by-side and over-under films, half or full frame, with one picture per eye.
-- **Detected for you.** From tags in the name (`3D`, `SBS`, `HSBS`, `OU`, `HOU`, `TAB`), or from the picture itself
-  when the name does not say.
-- **Picture format.** Override it while the film plays, or watch a 3D film flat.
-- **Eye swap**, for films packed the wrong way round.
-- **Subtitle depth.** Subtitles and controls can hang in front of the screen, so things that come out of a 3D film
-  do not cross them.
+- **Stereoscopic 3D.** Side-by-side and over-under films, half or full frame, with one picture per eye, supported on both ExoPlayer and libmpv.
+- **Detected for you.** From tags in the name (`3D`, `SBS`, `HSBS`, `OU`, `HOU`, `TAB`), or from the picture itself when the name does not say.
+- **Picture format & eye swap.** Override 3D layout live while playing, watch a 3D film flat, or swap left/right eyes.
+- **Smart subtitle depth.** Subtitles automatically sit in front of 3D films so pop-out effects don't cross them, while player controls snap flush with the screen edges whenever opened.
 
-### Playback
+### Playback & Comfort
 
 - **Display matched to the film.** 72 Hz for 24 fps, 90 for 30, 100 for 25 and 50, 120 for 60.
-- **Sources ranked for the headset.** Automatic selection leaves out what a Quest cannot play and favours what its
-  lenses can show.
-- **Next source on failure.** A source that does not start is replaced by the next best one.
-- **Read ahead over four connections**, into memory outside the app's heap.
-- **Controller shortcuts.** Push a thumbstick sideways to jump 10 seconds; the upper face button pauses.
-- **Sized for a pointer.** The interface is drawn larger than on a tablet.
+- **Sharpness & performance.** `HIGHEST_QUALITY` compositor filtering on UI and direct video panels, async startup bootstrap, and automatic LiquidGlass bypass on Quest for smooth browsing.
+- **Controller shortcuts & auto-hiding rays.** Thumbstick left/right seeks 10 seconds, thumbstick up/down adjusts volume, B/Y closes overlays or pauses, Menu/thumbstick click opens Cinema options—and idle controller laser rays fade away after 3 seconds while watching.
+- **Interface scale & Dialogue boost.** Toggle larger VR UI scale (115%) for effortless readability and enable Dialogue boost (+4 dB clarity) directly from Cinema options.
+- **Sources ranked for the headset & auto-fallback.** Automatic selection favors Quest-compatible streams and seamlessly advances to the next source if one fails.
 
 ### Known limits
 

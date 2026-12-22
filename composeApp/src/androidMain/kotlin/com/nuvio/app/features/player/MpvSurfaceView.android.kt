@@ -11,6 +11,7 @@ import android.view.SurfaceView
 import android.view.TextureView
 import android.widget.FrameLayout
 import androidx.annotation.RequiresApi
+import androidx.compose.ui.unit.IntSize
 import `is`.xyz.mpv.MPV
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -21,7 +22,19 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-internal abstract class MpvSurfaceView(context: Context, private val vo: String) : FrameLayout(context) {
+internal abstract class MpvSurfaceView(
+    context: Context,
+    vo: String,
+    externalSurface: Surface? = null,
+    externalSurfaceSize: IntSize? = null,
+) : FrameLayout(context) {
+    private val useExternalSurface = externalSurface != null
+    // External stereo panel surfaces require vo=gpu so EGL renders directly into the panel
+    // texture (and feeds the mipmapped room screen-glow pass).
+    private val vo: String = if (useExternalSurface) "gpu" else vo
+    private var currentExternalSurface: Surface? = externalSurface
+    private var currentExternalSurfaceSize: IntSize? = externalSurfaceSize
+    private var initialized = false
     private val mpvInstance = lazy { MPV(context) }
     val mpv by mpvInstance
     protected val mpvDispatcher = Executors.newSingleThreadExecutor { runnable ->
@@ -45,7 +58,39 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         // Keep libmpv alive after an end-file error so UA fallback and manual retries can loadfile.
         mpv.setOptionString("idle", "yes")
         observeProperties()
-        addView(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) createSurfaceView() else createTextureView())
+        initialized = true
+        if (useExternalSurface) {
+            val surface = currentExternalSurface
+            val size = currentExternalSurfaceSize
+            if (surface != null) {
+                attach(surface, size)
+            }
+        } else {
+            addView(if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) createSurfaceView() else createTextureView())
+        }
+    }
+
+    /**
+     * Switches or resizes the externally owned stereo panel surface (e.g. when the viewer toggles
+     * 2D/3D or Direct/ReadableLayer mid-film). Never releases the external [Surface].
+     */
+    fun updateExternalSurface(surface: Surface?, size: IntSize?) {
+        if (!useExternalSurface || released.get()) return
+        val surfaceChanged = surface !== currentExternalSurface
+        val sizeChanged = size != currentExternalSurfaceSize
+        currentExternalSurface = surface
+        currentExternalSurfaceSize = size
+        if (!initialized) return
+        if (surfaceChanged) {
+            executeMpv {
+                detachSurface()
+                if (surface != null) {
+                    attachLocked(surface, size)
+                }
+            }
+        } else if (surface != null && sizeChanged && size != null && size.width > 0 && size.height > 0) {
+            resize(size.width, size.height)
+        }
     }
 
     protected fun executeMpv(block: () -> Unit) {
@@ -55,9 +100,16 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         }
     }
 
-    private fun attach(surface: Surface) = executeMpv {
+    private fun attach(surface: Surface, size: IntSize? = null) = executeMpv {
+        attachLocked(surface, size)
+    }
+
+    private fun attachLocked(surface: Surface, size: IntSize? = null) {
         mpv.attachSurface(surface)
         surfaceAttached = true
+        if (size != null && size.width > 0 && size.height > 0) {
+            mpv.setPropertyString("android-surface-size", "${size.width}x${size.height}")
+        }
         mpv.setOptionString("force-window", "yes")
         mpv.setPropertyString("vo", vo)
         surfaceReady.complete(Unit)

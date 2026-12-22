@@ -363,6 +363,7 @@ internal fun PlayerScreenRuntime.cyclePlaybackSpeed() {
 }
 
 internal fun PlayerScreenRuntime.activateHoldToSpeed() {
+    if (Stereo3d.cinema != null) return
     if (!playerSettingsUiState.holdToSpeedEnabled) return
     if (isPartySynced) return
     val controller = playerController ?: return
@@ -392,6 +393,9 @@ internal fun PlayerScreenRuntime.deactivateHoldToSpeed() {
 
 @Composable
 internal fun PlayerScreenRuntime.rememberSurfaceGestureCallbacks(): PlayerSurfaceGestureCallbacks {
+    val isHeadset = LocalStereo3dImmersiveScreen.current != null || Stereo3d.cinema != null
+    val effectiveTouchGestures = playerSettingsUiState.touchGesturesEnabled && !isHeadset
+    val effectiveSwipeToSeek = playerSettingsUiState.swipeToSeekEnabled && !isHeadset
     val onSurfaceTap = rememberUpdatedState { offset: Offset ->
         if (playerControlsLocked) {
             revealLockedOverlay()
@@ -410,7 +414,7 @@ internal fun PlayerScreenRuntime.rememberSurfaceGestureCallbacks(): PlayerSurfac
             revealLockedOverlay()
             return@rememberUpdatedState
         }
-        if (!playerSettingsUiState.touchGesturesEnabled) {
+        if (!effectiveTouchGestures) {
             controlsVisible = !controlsVisible
             return@rememberUpdatedState
         }
@@ -435,8 +439,8 @@ internal fun PlayerScreenRuntime.rememberSurfaceGestureCallbacks(): PlayerSurfac
         clearLiveGestureFeedback = rememberUpdatedState(::clearLiveGestureFeedback),
         revealLockedOverlay = rememberUpdatedState(::revealLockedOverlay),
         isHoldToSpeedGestureActive = rememberUpdatedState(isHoldToSpeedGestureActive),
-        touchGesturesEnabled = rememberUpdatedState(playerSettingsUiState.touchGesturesEnabled),
-        swipeToSeekEnabled = rememberUpdatedState(playerSettingsUiState.swipeToSeekEnabled),
+        touchGesturesEnabled = rememberUpdatedState(effectiveTouchGestures),
+        swipeToSeekEnabled = rememberUpdatedState(effectiveSwipeToSeek),
         playerControlsLocked = rememberUpdatedState(playerControlsLocked),
         currentPositionMs = remember(this) { derivedStateOf { playbackSnapshot.positionMs.coerceAtLeast(0L) } },
         currentDurationMs = remember(this) { derivedStateOf { playbackSnapshot.durationMs } },

@@ -344,7 +344,7 @@ private fun TabletMovieInfoPanel(
                 text = stringResource(Res.string.streams_no_metadata),
                 style = MaterialTheme.typography.bodyLarge.copy(
                     fontSize = 16.sp,
-                    fontStyle = FontStyle.Italic,
+                    fontStyle = if (com.nuvio.app.features.player.Stereo3d.cinema != null) FontStyle.Normal else FontStyle.Italic,
                 ),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

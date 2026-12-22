@@ -167,15 +167,18 @@ internal fun PlaybackInterfaceSettings(
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setMovieRecommendationsEnabled,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_mini_player),
-                    description = stringResource(Res.string.settings_playback_mini_player_description),
-                    checked = settings.miniPlayerEnabled,
-                    enabled = !settings.externalPlayerEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setMiniPlayerEnabled,
-                )
+                val isHeadset = com.nuvio.app.features.player.Stereo3d.cinema != null
+                if (!isHeadset) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_mini_player),
+                        description = stringResource(Res.string.settings_playback_mini_player_description),
+                        checked = settings.miniPlayerEnabled,
+                        enabled = !settings.externalPlayerEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setMiniPlayerEnabled,
+                    )
+                }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_seek_preview),
@@ -185,51 +188,53 @@ internal fun PlaybackInterfaceSettings(
                     isTablet = isTablet,
                     onCheckedChange = PlayerSettingsRepository::setSeekPreviewEnabled,
                 )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_touch_gestures),
-                    description = stringResource(Res.string.settings_playback_touch_gestures_description),
-                    checked = settings.touchGesturesEnabled,
-                    enabled = !settings.externalPlayerEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setTouchGesturesEnabled,
-                )
-                if (settings.touchGesturesEnabled && !settings.externalPlayerEnabled) {
+                if (!isHeadset) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSwitchRow(
-                        title = stringResource(Res.string.settings_playback_swipe_to_seek),
-                        description = stringResource(Res.string.settings_playback_swipe_to_seek_description),
-                        checked = settings.swipeToSeekEnabled,
+                        title = stringResource(Res.string.settings_playback_touch_gestures),
+                        description = stringResource(Res.string.settings_playback_touch_gestures_description),
+                        checked = settings.touchGesturesEnabled,
+                        enabled = !settings.externalPlayerEnabled,
                         isTablet = isTablet,
-                        onCheckedChange = PlayerSettingsRepository::setSwipeToSeekEnabled,
+                        onCheckedChange = PlayerSettingsRepository::setTouchGesturesEnabled,
                     )
-                }
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_remember_brightness),
-                    description = stringResource(Res.string.settings_playback_remember_brightness_description),
-                    checked = settings.rememberBrightness,
-                    enabled = !settings.externalPlayerEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setRememberBrightness,
-                )
-                SettingsGroupDivider(isTablet = isTablet)
-                SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_playback_hold_to_speed),
-                    description = stringResource(Res.string.settings_playback_hold_to_speed_description),
-                    checked = settings.holdToSpeedEnabled,
-                    enabled = !settings.externalPlayerEnabled,
-                    isTablet = isTablet,
-                    onCheckedChange = PlayerSettingsRepository::setHoldToSpeedEnabled,
-                )
-                if (settings.holdToSpeedEnabled && !settings.externalPlayerEnabled) {
+                    if (settings.touchGesturesEnabled && !settings.externalPlayerEnabled) {
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsSwitchRow(
+                            title = stringResource(Res.string.settings_playback_swipe_to_seek),
+                            description = stringResource(Res.string.settings_playback_swipe_to_seek_description),
+                            checked = settings.swipeToSeekEnabled,
+                            isTablet = isTablet,
+                            onCheckedChange = PlayerSettingsRepository::setSwipeToSeekEnabled,
+                        )
+                    }
                     SettingsGroupDivider(isTablet = isTablet)
-                    SettingsNavigationRow(
-                        title = stringResource(Res.string.settings_playback_hold_speed),
-                        description = formatPlaybackSpeedLabel(settings.holdToSpeedValue),
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_remember_brightness),
+                        description = stringResource(Res.string.settings_playback_remember_brightness_description),
+                        checked = settings.rememberBrightness,
+                        enabled = !settings.externalPlayerEnabled,
                         isTablet = isTablet,
-                        onClick = { showHoldToSpeedValueDialog = true },
+                        onCheckedChange = PlayerSettingsRepository::setRememberBrightness,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    SettingsSwitchRow(
+                        title = stringResource(Res.string.settings_playback_hold_to_speed),
+                        description = stringResource(Res.string.settings_playback_hold_to_speed_description),
+                        checked = settings.holdToSpeedEnabled,
+                        enabled = !settings.externalPlayerEnabled,
+                        isTablet = isTablet,
+                        onCheckedChange = PlayerSettingsRepository::setHoldToSpeedEnabled,
+                    )
+                    if (settings.holdToSpeedEnabled && !settings.externalPlayerEnabled) {
+                        SettingsGroupDivider(isTablet = isTablet)
+                        SettingsNavigationRow(
+                            title = stringResource(Res.string.settings_playback_hold_speed),
+                            description = formatPlaybackSpeedLabel(settings.holdToSpeedValue),
+                            isTablet = isTablet,
+                            onClick = { showHoldToSpeedValueDialog = true },
+                        )
+                    }
                 }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsNavigationRow(

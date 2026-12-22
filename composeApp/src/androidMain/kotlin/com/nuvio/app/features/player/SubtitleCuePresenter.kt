@@ -75,9 +75,13 @@ private fun CharSequence.toSubtitleAnnotatedString(): AnnotatedString {
                 span is UnderlineSpan -> SpanStyle(textDecoration = TextDecoration.Underline)
                 span is ForegroundColorSpan -> SpanStyle(color = Color(span.foregroundColor))
                 span is StyleSpan && span.style == Typeface.BOLD -> SpanStyle(fontWeight = FontWeight.Bold)
-                span is StyleSpan && span.style == Typeface.ITALIC -> SpanStyle(fontStyle = FontStyle.Italic)
+                span is StyleSpan && span.style == Typeface.ITALIC ->
+                    if (Stereo3d.cinema != null) null else SpanStyle(fontStyle = FontStyle.Italic)
                 span is StyleSpan && span.style == Typeface.BOLD_ITALIC ->
-                    SpanStyle(fontWeight = FontWeight.Bold, fontStyle = FontStyle.Italic)
+                    SpanStyle(
+                        fontWeight = FontWeight.Bold,
+                        fontStyle = if (Stereo3d.cinema != null) null else FontStyle.Italic,
+                    )
                 else -> null
             } ?: return@forEach
             addStyle(spanStyle, spanned.getSpanStart(span), spanned.getSpanEnd(span))

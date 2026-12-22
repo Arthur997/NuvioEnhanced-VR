@@ -87,7 +87,7 @@ private fun String.toAnnotatedEvent(): AnnotatedString = buildAnnotatedString {
         withStyle(
             SpanStyle(
                 color = color ?: Color.Unspecified,
-                fontStyle = if (italic) FontStyle.Italic else null,
+                fontStyle = if (italic && Stereo3d.cinema == null) FontStyle.Italic else null,
                 fontWeight = if (bold) FontWeight.Bold else null,
                 textDecoration = if (underline) TextDecoration.Underline else null
             )

@@ -40,6 +40,7 @@ actual object ProfileBiometricAuth {
     private var activityReference: WeakReference<FragmentActivity>? = null
 
     actual fun initialize(host: Any) {
+        if (com.nuvio.app.features.player.Stereo3d.cinema != null) return
         activityReference = (host as? FragmentActivity)?.let(::WeakReference)
         // Keystore access is synchronous; keep legacy cleanup off the UI thread.
         // This legacy alias is not account-scoped and is never used by current credentials.
@@ -51,6 +52,7 @@ actual object ProfileBiometricAuth {
     private fun activity(): FragmentActivity? = activityReference?.get()
 
     actual fun isAvailable(): Boolean {
+        if (com.nuvio.app.features.player.Stereo3d.cinema != null) return false
         val host = activity() ?: return false
         val keyguard = host.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager
         if (keyguard != null && !keyguard.isDeviceSecure) return false

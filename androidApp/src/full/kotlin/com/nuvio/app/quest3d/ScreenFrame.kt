@@ -16,14 +16,14 @@ import com.meta.spatial.toolkit.Visible
 
 private const val FRAME_THICKNESS_METERS = 0.06f
 
-// Between the wall and the picture, so it hides behind neither.
-private const val FRAME_DISTANCE_FROM_WALL_METERS = 0.05f
+// Between the wall and the picture, so it hides behind neither: this share of the way to the picture.
+private const val FRAME_SHARE_OF_THE_WAY_TO_THE_PICTURE = 0.8f
 
 // Black to the eye, yet a shade above the black of a dark scene and of the wall, or it would not show.
 private const val FRAME_SHADE = 0.03f
 
 /**
- * A thin dark frame around the picture on the cinema wall. In a dark scene the picture has no
+ * A thin dark frame around the picture on the screen wall of a room. In a dark scene the picture has no
  * visible edge of its own; the frame says where the screen begins and ends.
  */
 internal class ScreenFrame {
@@ -32,17 +32,18 @@ internal class ScreenFrame {
     private val left = frameBar()
     private val right = frameBar()
 
-    /** Puts the frame around a picture of this size, centred on the cinema screen. */
-    fun surround(picture: ScreenSizeMeters) {
+    /** Puts the frame around a picture of this size, centred on [screen]. */
+    fun surround(picture: ScreenSizeMeters, screen: ScreenPlacement) {
+        val center = screen.videoPose.t
         val halfWidth = picture.width / 2f + FRAME_THICKNESS_METERS / 2f
         val halfHeight = picture.height / 2f + FRAME_THICKNESS_METERS / 2f
         // The horizontal bars run over the corners; the vertical ones fit between them.
         val across = Vector3(picture.width + 2 * FRAME_THICKNESS_METERS, FRAME_THICKNESS_METERS, 1f)
         val upright = Vector3(FRAME_THICKNESS_METERS, picture.height, 1f)
-        top.showAt(Vector3(0f, halfHeight, 0f), across)
-        bottom.showAt(Vector3(0f, -halfHeight, 0f), across)
-        left.showAt(Vector3(-halfWidth, 0f, 0f), upright)
-        right.showAt(Vector3(halfWidth, 0f, 0f), upright)
+        top.showAt(center, Vector3(0f, halfHeight, 0f), across)
+        bottom.showAt(center, Vector3(0f, -halfHeight, 0f), across)
+        left.showAt(center, Vector3(-halfWidth, 0f, 0f), upright)
+        right.showAt(center, Vector3(halfWidth, 0f, 0f), upright)
     }
 
     fun hide() {
@@ -60,16 +61,16 @@ private fun frameBar(): Entity =
                 baseColor = Color4(FRAME_SHADE, FRAME_SHADE, FRAME_SHADE, 1f)
                 unlit = true
             },
-            Transform(Pose(VIDEO_PANEL_POSITION)),
+            Transform(Pose(Vector3(0f))),
             Visible(false),
         ),
     )
 
-private fun Entity.showAt(offsetFromScreenCenter: Vector3, size: Vector3) {
+private fun Entity.showAt(screenCenter: Vector3, offsetFromScreenCenter: Vector3, size: Vector3) {
     val center = Vector3(
-        VIDEO_PANEL_POSITION.x + offsetFromScreenCenter.x,
-        VIDEO_PANEL_POSITION.y + offsetFromScreenCenter.y,
-        -FRAME_DISTANCE_FROM_WALL_METERS,
+        screenCenter.x + offsetFromScreenCenter.x,
+        screenCenter.y + offsetFromScreenCenter.y,
+        screenCenter.z * FRAME_SHARE_OF_THE_WAY_TO_THE_PICTURE,
     )
     setComponents(Transform(Pose(center)), Scale(size), Visible(true))
 }

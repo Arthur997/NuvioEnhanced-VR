@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -624,7 +625,7 @@ private fun PlayerHeader(
                             style = typeScale.labelSm.copy(
                                 fontSize = metrics.metadataSize,
                                 lineHeight = metrics.metadataSize * 1.25f,
-                                fontStyle = FontStyle.Italic,
+                                fontStyle = if (Stereo3d.cinema != null) FontStyle.Normal else FontStyle.Italic,
                             ),
                             color = Color.White.copy(alpha = 0.7f),
                             maxLines = 1,
@@ -800,11 +801,14 @@ private fun PlayerHeader(
                     }
                     NuvioBackButton(
                         onClick = onBack,
-                        modifier = Modifier.playerLiquidGlass(CircleShape, refractionHeight = 6.dp, refractionAmount = 8.dp),
+                        modifier = Modifier
+                            .then(if (Stereo3d.cinema != null) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier)
+                            .playerLiquidGlass(CircleShape, refractionHeight = 6.dp, refractionAmount = 8.dp)
+                            .questHoverHighlight(CircleShape),
                         shape = CircleShape,
                         containerColor = Color.Transparent,
                         contentColor = Color.White,
-                        buttonSize = metrics.headerIconSize + 16.dp,
+                        buttonSize = if (Stereo3d.cinema != null) maxOf(48.dp, metrics.headerIconSize + 16.dp) else metrics.headerIconSize + 16.dp,
                         iconSize = metrics.headerIconSize,
                         contentDescription = stringResource(Res.string.compose_player_close),
                     )
@@ -824,14 +828,16 @@ internal fun PlayerHeaderIconButton(
     onClick: () -> Unit,
     tint: Color = Color.White,
 ) {
+    val effectiveSize = if (Stereo3d.cinema != null) maxOf(48.dp, buttonSize) else buttonSize
     Box(
         modifier = Modifier
-            .size(buttonSize)
+            .size(effectiveSize)
             .playerLiquidGlass(
                 shape = CircleShape,
                 refractionHeight = 6.dp,
                 refractionAmount = 8.dp,
             )
+            .questHoverHighlight(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
@@ -889,11 +895,13 @@ private fun SideControlButton(
 ) {
     Box(
         modifier = Modifier
+            .then(if (Stereo3d.cinema != null) Modifier.sizeIn(minWidth = 60.dp, minHeight = 60.dp) else Modifier)
             .playerLiquidGlass(
                 shape = CircleShape,
                 refractionHeight = 8.dp,
                 refractionAmount = 12.dp,
             )
+            .questHoverHighlight(CircleShape)
             .clickable(onClick = onClick)
             .padding(metrics.sideButtonPadding)
             .semantics { this.contentDescription = contentDescription },
@@ -951,11 +959,13 @@ internal fun PlayPauseControlButton(
 
     Box(
         modifier = Modifier
+            .then(if (Stereo3d.cinema != null) Modifier.sizeIn(minWidth = 60.dp, minHeight = 60.dp) else Modifier)
             .playerLiquidGlass(
                 shape = CircleShape,
                 refractionHeight = 10.dp,
                 refractionAmount = 14.dp,
             )
+            .questHoverHighlight(CircleShape)
             .clickable(onClick = onClick)
             .padding(metrics.playButtonPadding),
         contentAlignment = Alignment.Center,
@@ -1262,11 +1272,12 @@ internal fun PlayerSeekBar(
     ReportTimelineTouch(durationMs > 0L && (isPressed || isDragged), onTouchChange)
     Column(modifier = modifier) {
         Box {
+            val isHeadset = Stereo3d.cinema != null
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(metrics.sliderTouchHeight)
-                    .graphicsLayer(scaleY = metrics.sliderScaleY)
+                    .height(if (isHeadset) 48.dp else metrics.sliderTouchHeight)
+                    .graphicsLayer(scaleY = if (isHeadset) 1f else metrics.sliderScaleY)
                     .tapToSeekOnTimeline(
                         durationMs = durationMs,
                         currentPositionMs = { displayedPositionMs },
@@ -1581,9 +1592,12 @@ private fun PlayerActionPillButton(
     icon: ImageVector? = null,
     painter: Painter? = null,
 ) {
+    val pillShape = RoundedCornerShape(22.dp)
     Row(
         modifier = Modifier
-            .clip(RoundedCornerShape(22.dp))
+            .then(if (Stereo3d.cinema != null) Modifier.sizeIn(minWidth = 48.dp, minHeight = 48.dp) else Modifier)
+            .clip(pillShape)
+            .questHoverHighlight(pillShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),

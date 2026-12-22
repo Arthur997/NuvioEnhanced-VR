@@ -6,17 +6,22 @@ import com.meta.spatial.core.Quaternion
 import com.meta.spatial.core.Vector3
 import com.nuvio.android.R
 import kotlin.math.abs
+import kotlin.math.asin
 import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.sin
 
-/** What surrounds the viewer. */
-internal enum class Surroundings(@StringRes val labelRes: Int) {
-    /** The cinema room, with the film on its screen wall. */
-    Cinema(R.string.quest3d_surroundings_cinema),
+/** What surrounds the viewer: one of the modelled rooms, with the film on its screen wall, or the real one. */
+internal enum class Surroundings(@StringRes val labelRes: Int, val room: Room, val isRealRoom: Boolean = false) {
+    Cinema(R.string.quest3d_surroundings_cinema, CINEMA_ROOM),
+    Loft(R.string.quest3d_surroundings_loft, LOFT),
+    Void(R.string.quest3d_surroundings_void, VOID),
 
-    /** The viewer's real room, seen through the headset cameras, with the film on a floating screen. */
-    Passthrough(R.string.quest3d_surroundings_passthrough),
+    /**
+     * The viewer's real room, seen through the headset cameras, with the film on a floating
+     * screen. The viewer keeps a seat of the cinema, which is not shown.
+     */
+    Passthrough(R.string.quest3d_surroundings_passthrough, CINEMA_ROOM, isRealRoom = true),
 }
 
 /** Where a screen hangs, and the largest picture it can hold. */
@@ -26,13 +31,6 @@ internal class ScreenPlacement(
     val overlayPose: Pose,
     val widthMeters: Float,
     val heightMeters: Float,
-)
-
-internal val CINEMA_SCREEN = ScreenPlacement(
-    videoPose = Pose(VIDEO_PANEL_POSITION),
-    overlayPose = Pose(OVERLAY_PANEL_POSITION),
-    widthMeters = SCREEN_WIDTH_METERS,
-    heightMeters = SCREEN_HEIGHT_METERS,
 )
 
 /** How wide the floating screen is. */
@@ -65,6 +63,11 @@ private const val FLOATING_SCREEN_DROP_BELOW_EYES_METERS = 0.1f
 // Looking straight up or down gives no direction to hang the screen in.
 private const val SMALLEST_HORIZONTAL_GAZE = 0.2f
 
+// Beyond 18 degrees of gaze elevation, enter Bed Mode: place the screen along the true 3D gaze
+// vector tilted toward the viewer with zero roll (always horizontally level, even on the ceiling).
+private val BED_MODE_PITCH_THRESHOLD_RAD = Math.toRadians(18.0).toFloat()
+private const val POLE_HORIZONTAL_THRESHOLD = 0.08f
+
 private const val SAME_PLACE_METERS = 0.002f
 private const val SAME_FACING_DOT = 0.99999f
 
@@ -91,12 +94,39 @@ internal fun seatedScreenAnchor(viewerFloor: Vector3, distance: FloatingScreenDi
         ),
     )
 
-/** Where the floating screen hangs to be straight ahead of a [head], upright and facing it. */
+/**
+ * Where the floating screen hangs to be straight ahead of [head].
+ * When the viewer looks horizontally (within 18 degrees), the screen stays upright.
+ * Above 18 degrees (e.g. lying down looking toward the ceiling), it follows the true 3D gaze
+ * vector with yaw + pitch and zero roll so it stays comfortably level overhead.
+ */
 internal fun screenAnchorAheadOf(head: Pose, distance: FloatingScreenDistance): Pose {
     val gaze = head.forward()
-    val horizontalLength = Vector3(gaze.x, 0f, gaze.z).length()
-    val aheadX = if (horizontalLength < SMALLEST_HORIZONTAL_GAZE) 0f else gaze.x / horizontalLength
-    val aheadZ = if (horizontalLength < SMALLEST_HORIZONTAL_GAZE) 1f else gaze.z / horizontalLength
+    val gazeLength = gaze.length()
+    val normGaze = if (gazeLength > 1e-4f) Vector3(gaze.x / gazeLength, gaze.y / gazeLength, gaze.z / gazeLength) else Vector3(0f, 0f, 1f)
+    val elevationRad = asin(normGaze.y.coerceIn(-1f, 1f))
+    if (abs(elevationRad) > BED_MODE_PITCH_THRESHOLD_RAD) {
+        val horizontalLength = Vector3(normGaze.x, 0f, normGaze.z).length()
+        val yaw = if (horizontalLength >= POLE_HORIZONTAL_THRESHOLD) {
+            atan2(normGaze.x, normGaze.z)
+        } else {
+            // Near the vertical pole (looking straight at the ceiling), keep the screen upright
+            // relative to the viewer's head right-axis so it never spins unpredictably.
+            val right = head.right()
+            val rightHoriz = Vector3(right.x, 0f, right.z).length()
+            if (rightHoriz > 1e-3f) atan2(-right.z, right.x) else 0f
+        }
+        val position = Vector3(
+            head.t.x + normGaze.x * distance.meters,
+            head.t.y + normGaze.y * distance.meters,
+            head.t.z + normGaze.z * distance.meters,
+        )
+        return Pose(position, yawPitchZeroRollQuaternion(yaw, -elevationRad))
+    }
+
+    val horizontalLength = Vector3(normGaze.x, 0f, normGaze.z).length()
+    val aheadX = if (horizontalLength < SMALLEST_HORIZONTAL_GAZE) 0f else normGaze.x / horizontalLength
+    val aheadZ = if (horizontalLength < SMALLEST_HORIZONTAL_GAZE) 1f else normGaze.z / horizontalLength
     val halfYaw = atan2(aheadX, aheadZ) / 2f
     return Pose(
         Vector3(
@@ -107,6 +137,44 @@ internal fun screenAnchorAheadOf(head: Pose, distance: FloatingScreenDistance): 
         // A turn about the vertical axis that takes +z onto the direction ahead.
         Quaternion(cos(halfYaw), 0f, sin(halfYaw), 0f),
     )
+}
+
+/** Keeps only horizontal yaw (zero pitch, zero roll) so a grabbed floating window always stays upright. */
+internal fun Pose.upright(): Pose {
+    val fwd = forward()
+    val horizontalLength = Vector3(fwd.x, 0f, fwd.z).length()
+    if (horizontalLength < 1e-3f) return Pose(t, Quaternion())
+    val halfYaw = atan2(fwd.x / horizontalLength, fwd.z / horizontalLength) / 2f
+    return Pose(t, Quaternion(cos(halfYaw), 0f, sin(halfYaw), 0f))
+}
+
+/** Rebuilds this pose's orientation with the same forward direction (yaw + pitch) and zero roll. */
+internal fun Pose.withoutRoll(): Pose {
+    val fwd = forward()
+    val fwdLen = fwd.length()
+    if (fwdLen <= 1e-4f) return this
+    val nx = fwd.x / fwdLen
+    val ny = fwd.y / fwdLen
+    val nz = fwd.z / fwdLen
+    val elevationRad = asin(ny.coerceIn(-1f, 1f))
+    val horizontalLength = Vector3(nx, 0f, nz).length()
+    val yaw = if (horizontalLength >= POLE_HORIZONTAL_THRESHOLD) {
+        atan2(nx, nz)
+    } else {
+        val right = right()
+        val rightHoriz = Vector3(right.x, 0f, right.z).length()
+        if (rightHoriz > 1e-3f) atan2(-right.z, right.x) else 0f
+    }
+    return Pose(t, yawPitchZeroRollQuaternion(yaw, -elevationRad))
+}
+
+/** Combines world-up yaw followed by local-X pitch so the panel's right axis stays horizontal (roll = 0). */
+private fun yawPitchZeroRollQuaternion(yawRad: Float, pitchRad: Float): Quaternion {
+    val halfYaw = yawRad / 2f
+    val halfPitch = pitchRad / 2f
+    val qYaw = Quaternion(cos(halfYaw), 0f, sin(halfYaw), 0f)
+    val qPitch = Quaternion(cos(halfPitch), sin(halfPitch), 0f, 0f)
+    return qYaw.times(qPitch)
 }
 
 /** This pose moved by [offset], measured along its own axes. */

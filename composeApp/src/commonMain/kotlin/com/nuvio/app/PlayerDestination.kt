@@ -4,7 +4,11 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.party.PartyMedia
@@ -13,10 +17,12 @@ import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.PlayerLaunch
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerScreen
+import com.nuvio.app.features.player.SubtitleCacheProvider
 import com.nuvio.app.features.watchprogress.ResumePromptRepository
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PlayerRoute
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun PlayerDestination(
@@ -45,6 +51,8 @@ internal fun PlayerDestination(
     LaunchedEffect(launch.videoId) {
         launch.videoId?.let { ResumePromptRepository.markPlayerEntered(it) }
     }
+    val externalLaunchScope = rememberCoroutineScope()
+    var launchingExternalPlayer by remember { mutableStateOf(false) }
     PlayerScreen(
         profileId = launch.profileId,
         title = launch.title,
@@ -86,50 +94,67 @@ internal fun PlayerDestination(
         sourceAutoSelected = launch.sourceAutoSelected,
         onBack = onBack,
         onOpenInExternalPlayer = { request ->
-            val playerLaunch = PlayerLaunch(
-                profileId = launch.profileId,
-                title = launch.title,
-                sourceUrl = request.sourceUrl,
-                sourceHeaders = request.sourceHeaders,
-                logo = launch.logo,
-                poster = launch.poster,
-                background = launch.background,
-                seasonNumber = launch.seasonNumber,
-                episodeNumber = launch.episodeNumber,
-                episodeTitle = launch.episodeTitle,
-                episodeThumbnail = launch.episodeThumbnail,
-                streamTitle = request.streamTitle ?: launch.streamTitle,
-                streamSubtitle = launch.streamSubtitle,
-                bingeGroup = launch.bingeGroup,
-                pauseDescription = launch.pauseDescription,
-                providerName = launch.providerName,
-                providerAddonId = launch.providerAddonId,
-                contentType = launch.contentType,
-                videoId = launch.videoId,
-                parentMetaId = launch.parentMetaId,
-                parentMetaType = launch.parentMetaType,
-                initialPositionMs = request.resumePositionMs,
-                subtitleExtras = launch.subtitleExtras,
-            )
-            onExternalPlayerLaunch(playerLaunch)
-            val intentResult = ExternalPlayerPlatform.buildIntent(
-                request = request,
-                playerId = externalPlayerId,
-            )
-            when (intentResult) {
-                is ExternalPlayerIntentResult.Success -> {
-                    val launched = launchExternalPlayer(intentResult)
-                    if (!launched) {
-                        NuvioToastController.show(externalPlayerFailedText)
-                    } else if (externalPlayerId == "infuse") {
-                        onBack()
+            if (!launchingExternalPlayer) {
+                launchingExternalPlayer = true
+                externalLaunchScope.launch {
+                    try {
+                        val playerLaunch = PlayerLaunch(
+                            profileId = launch.profileId,
+                            title = launch.title,
+                            sourceUrl = request.sourceUrl,
+                            sourceHeaders = request.sourceHeaders,
+                            logo = launch.logo,
+                            poster = launch.poster,
+                            background = launch.background,
+                            seasonNumber = launch.seasonNumber,
+                            episodeNumber = launch.episodeNumber,
+                            episodeTitle = launch.episodeTitle,
+                            episodeThumbnail = launch.episodeThumbnail,
+                            streamTitle = request.streamTitle ?: launch.streamTitle,
+                            streamSubtitle = launch.streamSubtitle,
+                            bingeGroup = launch.bingeGroup,
+                            pauseDescription = launch.pauseDescription,
+                            providerName = launch.providerName,
+                            providerAddonId = launch.providerAddonId,
+                            contentType = launch.contentType,
+                            videoId = launch.videoId,
+                            parentMetaId = launch.parentMetaId,
+                            parentMetaType = launch.parentMetaType,
+                            initialPositionMs = request.resumePositionMs,
+                            subtitleExtras = launch.subtitleExtras,
+                        )
+                        onExternalPlayerLaunch(playerLaunch)
+                        val cachedSubtitles = request.subtitles
+                            ?.takeIf { it.isNotEmpty() }
+                            ?.let { subs -> SubtitleCacheProvider.cacheForExternalPlayer(subs) ?: subs }
+                        val preparedRequest = if (cachedSubtitles != null) {
+                            request.copy(subtitles = cachedSubtitles)
+                        } else {
+                            request
+                        }
+                        val intentResult = ExternalPlayerPlatform.buildIntent(
+                            request = preparedRequest,
+                            playerId = externalPlayerId,
+                        )
+                        when (intentResult) {
+                            is ExternalPlayerIntentResult.Success -> {
+                                val launched = launchExternalPlayer(intentResult)
+                                if (!launched) {
+                                    NuvioToastController.show(externalPlayerFailedText)
+                                } else if (externalPlayerId == "infuse") {
+                                    onBack()
+                                }
+                            }
+                            ExternalPlayerIntentResult.NotConfigured -> {
+                                NuvioToastController.show(externalPlayerNotConfiguredText)
+                            }
+                            ExternalPlayerIntentResult.Failed -> {
+                                NuvioToastController.show(externalPlayerFailedText)
+                            }
+                        }
+                    } finally {
+                        launchingExternalPlayer = false
                     }
-                }
-                ExternalPlayerIntentResult.NotConfigured -> {
-                    NuvioToastController.show(externalPlayerNotConfiguredText)
-                }
-                ExternalPlayerIntentResult.Failed -> {
-                    NuvioToastController.show(externalPlayerFailedText)
                 }
             }
         },

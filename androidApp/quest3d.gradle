@@ -4,6 +4,14 @@
 def metaSpatialSdkVersion = "0.15.0"
 def versionCatalog = rootProject.extensions.getByType(VersionCatalogsExtension).named("libs")
 
+configurations {
+    quest3dShaderHeaders {
+        canBeConsumed = false
+        canBeResolved = true
+        transitive = false
+    }
+}
+
 dependencies {
     // Only the full flavor ships the immersive player; the SDK's native library is arm64-only.
     fullImplementation "com.meta.spatial:meta-spatial-sdk:$metaSpatialSdkVersion"
@@ -12,6 +20,125 @@ dependencies {
     fullImplementation "com.meta.spatial:meta-spatial-sdk-compose:$metaSpatialSdkVersion"
     fullImplementation versionCatalog.findLibrary("compose-ui").get()
     fullImplementation versionCatalog.findLibrary("compose-foundation").get()
+    quest3dShaderHeaders "com.meta.spatial:meta-spatial-sdk:$metaSpatialSdkVersion"
+}
+
+/**
+ * Compiles custom GLSL shaders under src/full/shaders into the 12 SPIR-V variants expected by
+ * Meta Spatial SDK 0.15.0 (assets/data/shaders/<name>.<variant>.spv), using the NDK's glslc
+ * and the header includes bundled inside meta-spatial-sdk's shaders.zip.
+ */
+abstract class CompileQuest3dShaders extends DefaultTask {
+    @InputDirectory
+    @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getShaderSources()
+
+    @InputFiles
+    @PathSensitive(PathSensitivity.NONE)
+    abstract ConfigurableFileCollection getSdkAar()
+
+    @Internal
+    abstract DirectoryProperty getNdkDirectory()
+
+    @Input
+    abstract Property<String> getNdkVersion()
+
+    @OutputDirectory
+    abstract DirectoryProperty getOutputAssetsDir()
+
+    @Inject
+    abstract ExecOperations getExecOps()
+
+    @TaskAction
+    void compile() {
+        def outRoot = outputAssetsDir.get().asFile
+        outRoot.deleteDir()
+        def outShaders = new File(outRoot, "data/shaders")
+        outShaders.mkdirs()
+
+        // Extract SDK GLSL header includes from shaders.zip inside the AAR.
+        def incRoot = new File(temporaryDir, "inc")
+        def incDataShaders = new File(incRoot, "data/shaders")
+        incRoot.deleteDir()
+        incDataShaders.mkdirs()
+        def aarFile = sdkAar.singleFile
+        new java.util.zip.ZipFile(aarFile).withCloseable { aarZip ->
+            def shadersEntry = aarZip.getEntry("shaders.zip")
+            if (shadersEntry == null) {
+                throw new GradleException("shaders.zip not found in ${aarFile}")
+            }
+            new java.util.zip.ZipInputStream(aarZip.getInputStream(shadersEntry)).withCloseable { zis ->
+                def entry
+                while ((entry = zis.nextEntry) != null) {
+                    if (!entry.isDirectory()) {
+                        def bytes = zis.readAllBytes()
+                        new File(incRoot, entry.name).bytes = bytes
+                        new File(incDataShaders, entry.name).bytes = bytes
+                    }
+                    zis.closeEntry()
+                }
+            }
+        }
+
+        // Locate glslc inside the Android NDK.
+        def shaderTools = new File(ndkDirectory.get().asFile, "shader-tools")
+        def isWindows = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("windows")
+        def exeName = isWindows ? "glslc.exe" : "glslc"
+        def glslc = shaderTools.listFiles()?.collect { new File(it, exeName) }?.find { it.exists() }
+        if (glslc == null) {
+            throw new GradleException("glslc not found under ${shaderTools}")
+        }
+
+        def vertVariants = [
+            ["vert.spv",            ["-DVERTEX_FORMAT_COMPACT_BATCH=1"]],
+            ["vert.mv.spv",         ["-DVERTEX_FORMAT_COMPACT_BATCH=1", "-DSOCIALVR_RENDER_MULTIVIEW=1"]],
+            ["vert.2uv.spv",        ["-DVERTEX_FORMAT_TWOUV=1"]],
+            ["vert.2uv.mv.spv",     ["-DVERTEX_FORMAT_TWOUV=1", "-DSOCIALVR_RENDER_MULTIVIEW=1"]],
+            ["vert.tangent.spv",    ["-DVERTEX_FORMAT_TWOUV_TANGENT=1"]],
+            ["vert.tangent.mv.spv", ["-DVERTEX_FORMAT_TWOUV_TANGENT=1", "-DSOCIALVR_RENDER_MULTIVIEW=1"]],
+            ["vert.skin.spv",       ["-DVERTEX_FORMAT_SKINNED=1"]],
+            ["vert.skin.mv.spv",    ["-DVERTEX_FORMAT_SKINNED=1", "-DSOCIALVR_RENDER_MULTIVIEW=1"]],
+        ]
+        def fragVariants = [
+            ["frag.spv",            []],
+            ["frag.mv.spv",         ["-DSOCIALVR_RENDER_MULTIVIEW=1"]],
+            ["frag.tangent.spv",    ["-DVERTEX_FORMAT_TWOUV_TANGENT=1"]],
+            ["frag.tangent.mv.spv", ["-DVERTEX_FORMAT_TWOUV_TANGENT=1", "-DSOCIALVR_RENDER_MULTIVIEW=1"]],
+        ]
+
+        shaderSources.get().asFile.listFiles()?.sort()?.each { File src ->
+            if (!src.isFile()) return
+            def variants = src.name.endsWith(".vert") ? vertVariants
+                : src.name.endsWith(".frag") ? fragVariants
+                : null
+            if (variants == null) return
+            def baseName = src.name.substring(0, src.name.lastIndexOf('.'))
+            variants.each { suffix, defines ->
+                def outFile = new File(outShaders, "${baseName}.${suffix}")
+                execOps.exec {
+                    commandLine(
+                        [glslc.absolutePath, "--target-env=vulkan1.1", "-DGRAPHICS_HSR=1",
+                         "-I", incRoot.absolutePath, "-I", incDataShaders.absolutePath] +
+                        defines + [src.absolutePath, "-o", outFile.absolutePath]
+                    )
+                }
+            }
+        }
+    }
+}
+
+def compileQuest3dShaders = tasks.register("compileQuest3dShaders", CompileQuest3dShaders) {
+    shaderSources.set(layout.projectDirectory.dir("src/full/shaders"))
+    sdkAar.from(configurations.named("quest3dShaderHeaders"))
+    ndkDirectory.set(androidComponents.sdkComponents.ndkDirectory)
+    ndkVersion.set(androidComponents.sdkComponents.ndkDirectory.map { it.asFile.name })
+    outputAssetsDir.set(layout.buildDirectory.dir("generated/quest3dShaders/assets"))
+}
+
+androidComponents {
+    onVariants(androidComponents.selector().withFlavor(new kotlin.Pair("distribution", "full"))) { variant ->
+        variant.sources.assets.addGeneratedSourceDirectory(compileQuest3dShaders, CompileQuest3dShaders.&getOutputAssetsDir)
+    }
 }
 
 // The app targets the Quest alone, so it ships its one ABI. The other three more than doubled

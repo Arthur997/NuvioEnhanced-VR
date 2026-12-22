@@ -488,30 +488,32 @@ object PlayerSettingsRepository {
                 ?: SubtitleLanguageOption.NONE
         secondaryPreferredSubtitleLanguage =
             normalizeLanguageCode(PlayerSettingsStorage.loadSecondaryPreferredSubtitleLanguage())
+        val defaultSubStyle = defaultSubtitleStyle()
+        val storedAppearance = PlayerSettingsStorage.loadSubtitleAppearance()
         val legacySubtitleStyle = SubtitleStyleState(
             textColor = subtitleColorFromStorage(PlayerSettingsStorage.loadSubtitleTextColor())
-                ?: SubtitleStyleState.DEFAULT.textColor,
+                ?: defaultSubStyle.textColor,
             backgroundColor = subtitleColorFromStorage(PlayerSettingsStorage.loadSubtitleBackgroundColor())
-                ?: SubtitleStyleState.DEFAULT.backgroundColor,
+                ?: defaultSubStyle.backgroundColor,
             outlineColor = subtitleColorFromStorage(PlayerSettingsStorage.loadSubtitleOutlineColor())
-                ?: SubtitleStyleState.DEFAULT.outlineColor,
+                ?: defaultSubStyle.outlineColor,
             outlineEnabled = PlayerSettingsStorage.loadSubtitleOutlineEnabled()
-                ?: SubtitleStyleState.DEFAULT.outlineEnabled,
+                ?: defaultSubStyle.outlineEnabled,
             outlineWidth = (PlayerSettingsStorage.loadSubtitleOutlineWidth()
-                ?: SubtitleStyleState.DEFAULT.outlineWidth).coerceIn(subtitleOutlineWidthRange),
+                ?: defaultSubStyle.outlineWidth).coerceIn(subtitleOutlineWidthRange),
             bold = PlayerSettingsStorage.loadSubtitleBold()
-                ?: SubtitleStyleState.DEFAULT.bold,
+                ?: defaultSubStyle.bold,
             fontSizeSp = (PlayerSettingsStorage.loadSubtitleFontSizeSp()
-                ?: SubtitleStyleState.DEFAULT.fontSizeSp).coerceIn(subtitleFontSizeRangeSp),
+                ?: defaultSubStyle.fontSizeSp).coerceIn(subtitleFontSizeRangeSp),
             bottomOffset = PlayerSettingsStorage.loadSubtitleBottomOffset()
-                ?: SubtitleStyleState.DEFAULT.bottomOffset,
+                ?: defaultSubStyle.bottomOffset,
             stripSdh = PlayerSettingsStorage.loadSubtitleStripSdh()
-                ?: SubtitleStyleState.DEFAULT.stripSdh,
+                ?: defaultSubStyle.stripSdh,
             useForcedSubtitles = PlayerSettingsStorage.loadSubtitleUseForcedSubtitles()
-                ?: SubtitleStyleState.DEFAULT.useForcedSubtitles,
+                ?: defaultSubStyle.useForcedSubtitles,
             showOnlyPreferredLanguages = PlayerSettingsStorage.loadSubtitleShowOnlyPreferredLanguages()
-                ?: SubtitleStyleState.DEFAULT.showOnlyPreferredLanguages,
-            appearance = decodeSubtitleAppearance(PlayerSettingsStorage.loadSubtitleAppearance()),
+                ?: defaultSubStyle.showOnlyPreferredLanguages,
+            appearance = if (storedAppearance != null) decodeSubtitleAppearance(storedAppearance) else defaultSubStyle.appearance,
         )
         subtitleStyle = SubtitleDevicePreferencesRepository.loadOrMigrate(
             profileId = ProfileRepository.activeProfileId,
@@ -522,7 +524,7 @@ object PlayerSettingsRepository {
         streamReuseLastLinkCacheHours = PlayerSettingsStorage.loadStreamReuseLastLinkCacheHours() ?: 24
         androidPlaybackEngine = PlayerSettingsStorage.loadAndroidPlaybackEngine()
             ?.let { runCatching { AndroidPlaybackEngine.valueOf(it) }.getOrNull() }
-            ?: AndroidPlaybackEngine.ExoPlayer
+            ?: defaultAndroidPlaybackEngine()
         autoSwitchPlaybackEngineOnError = PlayerSettingsStorage.loadAutoSwitchPlaybackEngineOnError() ?: true
         streamAutoPlayFallbackOnFailure = PlayerSettingsStorage.loadStreamAutoPlayFallbackOnFailure() ?: fallsBackToNextSourceByDefault() // Quest 3D hook
         streamAutoPlayFallbackMaxSources = PlayerSettingsStorage.loadStreamAutoPlayFallbackMaxSources()

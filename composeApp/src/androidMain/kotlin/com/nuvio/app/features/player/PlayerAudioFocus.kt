@@ -12,6 +12,7 @@ import androidx.media3.common.util.UnstableApi
 internal val playbackAudioAttributes: AudioAttributes = AudioAttributes.Builder()
     .setUsage(C.USAGE_MEDIA)
     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+    .setSpatializationBehavior(C.SPATIALIZATION_BEHAVIOR_AUTO)
     .build()
 
 /**

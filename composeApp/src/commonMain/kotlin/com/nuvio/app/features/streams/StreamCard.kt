@@ -43,6 +43,8 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.SkeletonBlock
 import com.nuvio.app.features.debrid.DebridProviders
+import com.nuvio.app.features.player.Stereo3d
+import com.nuvio.app.features.player.questHoverHighlight
 import androidx.compose.ui.graphics.compositeOver
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.glass.isAmbientLiquidGlassActive
@@ -124,6 +126,7 @@ internal fun StreamCard(
                     Modifier
                 },
             )
+            .questHoverHighlight(cardShape, enabled = enabled && Stereo3d.cinema != null)
             .combinedClickable(
                 enabled = enabled,
                 onClick = onClick,

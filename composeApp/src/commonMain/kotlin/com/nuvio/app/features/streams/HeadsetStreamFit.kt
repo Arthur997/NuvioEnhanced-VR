@@ -15,10 +15,14 @@ import com.nuvio.app.features.player.detectStereoLayout
 // at a few frames per second and the second not at all.
 private const val UNPLAYABLE_PENALTY = -80.0
 
-// The lenses show standard range, so a high range film is at best shown dimmer than intended. The
-// headset nonetheless reports a high range display, for which the ranking adds up to 18 points:
-// this takes them back and a little more.
-private const val HIGH_RANGE_PENALTY = -25.0
+// Dolby Vision streams now route to Libmpv with BT.2446a -> SDR tone-mapping on Quest instead of
+// failing to open, though SDR/HDR10 remain lighter on the GPU.
+private const val DOLBY_VISION_PENALTY = -35.0
+
+// The lenses show standard range, so a high range film is at best shown dimmer than intended.
+// SmartStreamDevice reports SDR on headsets (so HDR no longer receives an HDR display bonus);
+// this penalty cleanly prefers SDR releases when both SDR and HDR10/HDR10+ are available.
+private const val HIGH_RANGE_PENALTY = -15.0
 
 // A cinema screen fills about half the view, which is close to 1080 lines of the headset's own
 // pixels: beyond that a film costs bandwidth, heat and battery for detail the lenses cannot show.
@@ -47,9 +51,7 @@ internal fun headsetFit(stream: StreamItem, info: SmartStreamInfo): Double {
     var fit = 0.0
     if (headsetCannotPlay(names, info.sizeBytes)) fit += UNPLAYABLE_PENALTY
     fit += when (info.hdr) {
-        // The Quest lists a Dolby Vision decoder whose service does not run, so the film fails to
-        // open, with or without an HDR10 layer underneath: the plain HEVC decoder refuses it too.
-        SmartHdr.DOLBY_VISION -> UNPLAYABLE_PENALTY
+        SmartHdr.DOLBY_VISION -> DOLBY_VISION_PENALTY
         SmartHdr.HDR10, SmartHdr.HDR10_PLUS -> HIGH_RANGE_PENALTY
         null -> 0.0
     }

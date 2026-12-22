@@ -88,6 +88,7 @@ internal actual object AppIconPlatform {
     }
 
     actual suspend fun activateIcon(name: String?): Boolean {
+        if (com.nuvio.app.features.player.Stereo3d.cinema != null) return false
         val appContext = context ?: return false
         val selectedClass = launcherComponents.firstOrNull { it.first == name }?.second ?: return false
         val packageManager = appContext.packageManager
