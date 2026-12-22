@@ -309,6 +309,7 @@ internal fun PlayerScreenRuntime.cycleResizeMode() {
     lastSyncedSettingsResizeMode = nextMode
     PlayerSettingsRepository.setResizeMode(nextMode)
     rawVideoZoom = 1f
+    PlayerSettingsRepository.setLastVideoZoom(videoZoomReleaseKey(), 1f)
     if (videoZoom != 1f) {
         videoZoom = 1f
         playerController?.setVideoZoom(1f)
@@ -323,17 +324,34 @@ internal fun PlayerScreenRuntime.cycleResizeMode() {
     controlsVisible = true
 }
 
+internal fun PlayerScreenRuntime.videoZoomReleaseKey(): String? =
+    activeSourceIdentityKey?.takeIf { it.startsWith("torrent:") }
+        ?: activeSourceFilename?.trim()?.lowercase()?.takeIf { it.isNotBlank() }?.let { "file:$it" }
+        ?: sourceFilenameFromUrl(activeSourceUrl)?.lowercase()?.let { "file:$it" }
+        ?: activeSourceUrl.substringBefore('?').substringBefore('#').trim().takeIf { it.isNotBlank() }?.let { "url:$it" }
+
+internal fun PlayerScreenRuntime.restoreVideoZoomForRelease() {
+    if (Stereo3d.cinema != null) return // Quest 3D hook: never crop/zoom stereo VR video frames
+    val zoom = PlayerSettingsRepository.videoZoomFor(videoZoomReleaseKey())
+    rawVideoZoom = zoom
+    if (videoZoom == zoom) return
+    videoZoom = zoom
+    playerController?.setVideoZoom(zoom)
+}
+
 internal const val PlayerMinVideoZoom = 0.8f
 internal const val PlayerMaxVideoZoom = 2.0f
 private const val PlayerVideoZoomSnapRange = 0.04f
 
 internal fun PlayerScreenRuntime.pinchVideoZoom(zoomFactor: Float) {
+    if (Stereo3d.cinema != null) return // Quest 3D hook: disable pinch zoom in VR cinema
     if (zoomFactor <= 0f || zoomFactor == 1f) return
     rawVideoZoom = (rawVideoZoom * zoomFactor).coerceIn(PlayerMinVideoZoom, PlayerMaxVideoZoom)
     val next = if (abs(rawVideoZoom - 1f) < PlayerVideoZoomSnapRange) 1f else rawVideoZoom
     if (next == videoZoom) return
     videoZoom = next
     playerController?.setVideoZoom(next)
+    PlayerSettingsRepository.setLastVideoZoom(videoZoomReleaseKey(), next)
     showGestureFeedback(
         GestureFeedbackState(
             message = "${(next * 100f).roundToInt()}%",

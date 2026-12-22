@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import kotlin.math.roundToInt
 import com.nuvio.app.features.streams.SmartStreamSettingsRepository
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.player.skip.AutoSkipSegmentType
@@ -58,6 +59,9 @@ data class PlayerSettingsUiState(
     val showSkipButtons: Boolean = true,
     val showEndTime: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
+    val seekPreviewMobileDataEnabled: Boolean = false,
+    val seekPreviewDetailedLogsEnabled: Boolean = false,
+    val seekPreviewMakers: Int = DefaultSeekPreviewMakers,
     val movieRecommendationsEnabled: Boolean = true,
     val autoShowSubtitlesOnRewindEnabled: Boolean = true,
     val autoShowSubtitlesOnMuteEnabled: Boolean = true,
@@ -206,6 +210,11 @@ object PlayerSettingsRepository {
     private var showSkipButtons = true
     private var showEndTime = true
     private var seekPreviewEnabled = true
+    private var seekPreviewMobileDataEnabled = false
+    private var seekPreviewDetailedLogsEnabled = false
+    private var seekPreviewMakers = DefaultSeekPreviewMakers
+    private var lastVideoZoomKey: String? = null
+    private var lastVideoZoom = 1f
     private var movieRecommendationsEnabled = true
     private var autoShowSubtitlesOnRewindEnabled = true
     private var autoShowSubtitlesOnMuteEnabled = true
@@ -340,6 +349,11 @@ object PlayerSettingsRepository {
         showSkipButtons = true
         showEndTime = true
         seekPreviewEnabled = true
+        seekPreviewMobileDataEnabled = false
+        seekPreviewDetailedLogsEnabled = false
+        seekPreviewMakers = DefaultSeekPreviewMakers
+        lastVideoZoomKey = null
+        lastVideoZoom = 1f
         movieRecommendationsEnabled = true
         autoShowSubtitlesOnRewindEnabled = true
         autoShowSubtitlesOnMuteEnabled = true
@@ -469,6 +483,18 @@ object PlayerSettingsRepository {
         showSkipButtons = PlayerSettingsStorage.loadShowSkipButtons() ?: true
         showEndTime = PlayerSettingsStorage.loadShowEndTime() ?: true
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
+        seekPreviewMobileDataEnabled = PlayerSettingsStorage.loadSeekPreviewMobileDataEnabled() ?: false
+        seekPreviewDetailedLogsEnabled = PlayerSettingsStorage.loadSeekPreviewDetailedLogsEnabled() ?: false
+        seekPreviewMakers = (PlayerSettingsStorage.loadSeekPreviewMakers() ?: DefaultSeekPreviewMakers)
+            .coerceIn(MinSeekPreviewMakers, MaxSeekPreviewMakers)
+        PlayerSettingsStorage.loadLastVideoZoom()?.let { payload ->
+            val zoom = payload.substringBefore('|').toIntOrNull()
+            val key = payload.substringAfter('|', "")
+            if (zoom != null && key.isNotBlank()) {
+                lastVideoZoomKey = key
+                lastVideoZoom = (zoom / 1000f).coerceIn(PlayerMinVideoZoom, PlayerMaxVideoZoom)
+            }
+        }
         movieRecommendationsEnabled = PlayerSettingsStorage.loadMovieRecommendationsEnabled() ?: true
         autoShowSubtitlesOnRewindEnabled = PlayerSettingsStorage.loadAutoShowSubtitlesOnRewindEnabled() ?: true
         autoShowSubtitlesOnMuteEnabled = PlayerSettingsStorage.loadAutoShowSubtitlesOnMuteEnabled() ?: true
@@ -513,7 +539,11 @@ object PlayerSettingsRepository {
                 ?: defaultSubStyle.useForcedSubtitles,
             showOnlyPreferredLanguages = PlayerSettingsStorage.loadSubtitleShowOnlyPreferredLanguages()
                 ?: defaultSubStyle.showOnlyPreferredLanguages,
-            appearance = if (storedAppearance != null) decodeSubtitleAppearance(storedAppearance) else defaultSubStyle.appearance,
+            appearance = (if (storedAppearance != null) decodeSubtitleAppearance(storedAppearance) else defaultSubStyle.appearance).let { saved ->
+                val fontId = SubtitleFonts.currentId(saved.fontId)
+                if (fontId == saved.fontId) saved
+                else saved.copy(fontId = fontId).also { PlayerSettingsStorage.saveSubtitleAppearance(it.encode()) }
+            },
         )
         subtitleStyle = SubtitleDevicePreferencesRepository.loadOrMigrate(
             profileId = ProfileRepository.activeProfileId,
@@ -845,6 +875,49 @@ object PlayerSettingsRepository {
         seekPreviewEnabled = enabled
         publish()
         PlayerSettingsStorage.saveSeekPreviewEnabled(enabled)
+    }
+
+    fun setSeekPreviewMobileDataEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (seekPreviewMobileDataEnabled == enabled) return
+        seekPreviewMobileDataEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveSeekPreviewMobileDataEnabled(enabled)
+    }
+
+    fun setSeekPreviewDetailedLogsEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (seekPreviewDetailedLogsEnabled == enabled) return
+        seekPreviewDetailedLogsEnabled = enabled
+        publish()
+        PlayerSettingsStorage.saveSeekPreviewDetailedLogsEnabled(enabled)
+    }
+
+    fun setSeekPreviewMakers(count: Int) {
+        ensureLoaded()
+        val coerced = count.coerceIn(MinSeekPreviewMakers, MaxSeekPreviewMakers)
+        if (seekPreviewMakers == coerced) return
+        seekPreviewMakers = coerced
+        publish()
+        PlayerSettingsStorage.saveSeekPreviewMakers(coerced)
+    }
+
+    fun videoZoomFor(releaseKey: String?): Float {
+        ensureLoaded()
+        if (releaseKey == null) return 1f
+        if (releaseKey == lastVideoZoomKey) return lastVideoZoom
+        setLastVideoZoom(releaseKey, 1f)
+        return 1f
+    }
+
+    fun setLastVideoZoom(releaseKey: String?, zoom: Float) {
+        ensureLoaded()
+        if (releaseKey == null) return
+        val coerced = zoom.coerceIn(PlayerMinVideoZoom, PlayerMaxVideoZoom)
+        if (lastVideoZoomKey == releaseKey && lastVideoZoom == coerced) return
+        lastVideoZoomKey = releaseKey
+        lastVideoZoom = coerced
+        PlayerSettingsStorage.saveLastVideoZoom("${(coerced * 1000f).roundToInt()}|$releaseKey")
     }
 
     fun setMovieRecommendationsEnabled(enabled: Boolean) {
@@ -1767,6 +1840,9 @@ object PlayerSettingsRepository {
             showSkipButtons = showSkipButtons,
             showEndTime = showEndTime,
             seekPreviewEnabled = seekPreviewEnabled,
+            seekPreviewMobileDataEnabled = seekPreviewMobileDataEnabled,
+            seekPreviewDetailedLogsEnabled = seekPreviewDetailedLogsEnabled,
+            seekPreviewMakers = seekPreviewMakers,
             movieRecommendationsEnabled = movieRecommendationsEnabled,
             autoShowSubtitlesOnRewindEnabled = autoShowSubtitlesOnRewindEnabled,
             autoShowSubtitlesOnMuteEnabled = autoShowSubtitlesOnMuteEnabled,
@@ -1898,3 +1974,7 @@ internal fun normalizePlayerSkipSeconds(seconds: Int?): Int =
 const val AnimeSharpenModePerformance = 0
 const val AnimeSharpenModeBalanced = 1
 const val AnimeSharpenModeQuality = 2
+
+const val MinSeekPreviewMakers = 1
+const val MaxSeekPreviewMakers = 6
+const val DefaultSeekPreviewMakers = 2

@@ -128,19 +128,22 @@ playback).
 
 ## From Nuvio Enhanced
 
-NuvioVR carries everything Nuvio Enhanced adds to Nuvio Mobile, up to `1.1.0-beta.8`. In short, by area; the
+NuvioVR carries everything Nuvio Enhanced adds to Nuvio Mobile, up to `1.1.0-beta.10`. In short, by area; the
 [Nuvio Enhanced README](https://github.com/luqmanfadlli/NuvioMobile-Enhanced#readme) describes each one.
 
 - **Home:** hero trailer autoplay, hero styles, dynamic background, smart hero framing, cleaner Continue Watching.
-- **Appearance:** app background, Glass UI, custom interface font.
-- **Player:** tap-to-seek, volume boost, stream quality chooser, seek bar thumbnails, configurable player buttons,
-  night mode, Anime4K, movie recommendations, skip intro timing, private viewing, external players.
-- **Subtitles:** transparency, background, shadow and outline, custom fonts, styles per device, sync by ear.
+- **Appearance:** app background, Glass UI, custom interface font, scrollable dialogs and sheets.
+- **Player:** tap-to-seek, volume boost, stream quality chooser, seek bar thumbnails & filmstrip, configurable player
+  buttons, night mode, Anime4K, movie recommendations, skip intro timing, private viewing, external players.
+- **Subtitles:** transparency, background, shadow and outline, custom fonts, styles per device, sync by ear, subtitle
+  sync panel & quick toggle, external add-on ASS rendering via libass.
 - **Streams:** pinned sources, search, Smart Streams sorting and filters, play best for this device, preferred audio
-  language, last used badge, smart auto-play.
-- **Live TV:** M3U playlists, Xtream, Stalker Portal, TV guide, DRM channels, category search.
-- **Library:** calendar, Cloud library as posters and as a stream source, WeTrakr, AniList and PublicMetaDB libraries.
-- **Tracking:** AniList, WeTrakr, PublicMetaDB, sign in with a code for Trakt and SIMKL.
+  language, last used badge, smart auto-play, faster scraper cancellation.
+- **Live TV:** M3U playlists, Xtream, Stalker Portal, TV guide, DRM channels, category search, Sports addon matching.
+- **Library:** calendar, Cloud library with filters & sorting, saved library source switcher, WeTrakr, AniList and
+  PublicMetaDB libraries.
+- **Tracking:** AniList, WeTrakr, PublicMetaDB, MDBList v2 scrobbles & completion thresholds, Simkl rewatch tracking,
+  sign in with a code for Trakt and SIMKL.
 - **Details:** episode navigator, progress on episode cards, original-language titles, in-app ratings.
 - **Downloads:** custom location, Wi-Fi only, Smart Downloads, release details for batch downloads.
 - **Settings:** DNS over HTTPS, WebDAV servers, Discord Rich Presence, nav bar at the top, profile insights.

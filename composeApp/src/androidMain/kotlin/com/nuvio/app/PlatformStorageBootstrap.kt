@@ -69,6 +69,7 @@ import com.nuvio.app.features.trakt.TraktAuthStorage
 import com.nuvio.app.features.trakt.TraktCommentsStorage
 import com.nuvio.app.features.trakt.TraktLibraryStorage
 import com.nuvio.app.features.trakt.TraktSettingsStorage
+import com.nuvio.app.features.trakt.TraktSyncStorage
 import com.nuvio.app.features.updater.AndroidAppUpdaterPlatform
 import com.nuvio.app.features.usenet.UsenetPlatform
 import com.nuvio.app.features.watched.WatchedStorage
@@ -166,6 +167,7 @@ object PlatformStorageBootstrap {
         TraktCommentsStorage.initialize(appContext)
         TraktLibraryStorage.initialize(appContext)
         TraktSettingsStorage.initialize(appContext)
+        TraktSyncStorage.initialize(appContext)
         PlatformMdbListAuthPersistence.initialize(appContext)
         ServerStorage.initialize(appContext)
         PlatformMdbListSyncStorage.initialize(appContext)

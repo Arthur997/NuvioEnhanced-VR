@@ -186,7 +186,7 @@ fun Quest3dPlayerHost(
                 externalPlayerId = playerSettings.externalPlayerId,
                 externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                 externalPlayerFailedText = externalPlayerFailedText,
-                onExternalPlayerLaunch = {},
+                onExternalPlayerLaunch = { _, _ -> },
                 launchExternalPlayer = { intentResult ->
                     val intent = intentResult.intent as? Intent ?: return@PlayerDestination false
                     val launched = Stereo3d.cinema?.launchExternalActivity(intent) == true
