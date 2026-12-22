@@ -5,8 +5,8 @@
   <h1>NuvioVR</h1>
 
   <p>
-    Nuvio for the Meta Quest. The whole app runs inside a virtual cinema, or floats in your own room,
-    and plays 2D and stereoscopic 3D films.
+    Nuvio for the Meta Quest. The whole app runs inside a virtual cinema, a Japanese loft, a dark void,
+    or floats in your own room over passthrough — flat or curved, in 2D and stereoscopic 3D.
   </p>
 
   <p>
@@ -52,37 +52,72 @@ and keeps its own account and settings. Later versions are offered inside the ap
 
 ## What the headset adds
 
-Everything below is reached from the **Cinema** button, the armchair beside the screen, unless it says otherwise.
+Everything below is reached from the **Cinema** button (in the navigation bar while browsing, or in the player controls
+while watching), or anytime by pressing the **Menu** button on the left controller (or clicking either thumbstick during
+playback).
 
 ### Cinema & Rooms
 
-- **Three virtual environments.** Choose between the upgraded **Cinema** (leather seats, acoustic panels, warm sconces), the new **Loft** (Japanese room with shoji screens, tatami and two viewing distances), or **Void** (screen alone in the dark).
-- **Curved or flat screen.** Switch live between a flat screen and an IMAX-style curved cylindrical screen in **every** environment, including Passthrough.
-- **Always centered.** Wherever you sit or face when the app opens, you start in the seat at eye height looking straight at the screen—and switching rooms, rows or seat height keeps your view locked without drifting off-center.
+- **Three virtual environments.** Choose between the upgraded **Cinema** (leather seats, acoustic wall panels, warm
+  sconces and exit signage), the new **Loft** (Japanese room with shoji screens, tatami, warm lantern and Front/Back
+  viewing positions), or **Void** (the screen alone in the dark).
+- **Curved or flat screen.** Switch live between a flat screen and an IMAX-style curved cylindrical screen in **every**
+  environment — Cinema, Loft, Void, and Passthrough — with concentric UI alignment and accurate pointer aiming.
+- **Always centered.** Wherever you sit or face when the app opens, you start in the seat at eye height looking straight
+  at the screen — and switching rooms, rows, or seat height keeps your heading locked so looking toward the options
+  menu never shifts the screen off-center. Recentring from the headset or putting it back on re-aligns you.
 - **Seat & eye height.** Front, middle or back row, plus a continuous **Seat height** slider (-30 cm to +30 cm).
-- **Continuous lighting & auto-dim.** Fine-grained sliders for **Room lights** (0–100%) and **Screen light intensity** (10–300%), with automatic smooth house-light dimming when a film plays and brightening when paused.
-- **Real-time screen glow.** Custom room shader samples the live video mipmap so walls, ceiling, floor and leather seats pick up the film's exact colors with zero lag; turning Screen glow off switches live to a direct compositor layer with hardware super-sampling and sharpening (`HIGHEST_QUALITY`) for lower GPU usage.
+- **Continuous lighting & auto-dim.** Fine-grained sliders for **Room lights** (0–100%) and **Screen light intensity**
+  (10–300%), with smooth automatic dimming when a film plays and brightening when paused (toggleable).
+- **Real-time screen glow & direct mode.** A custom room shader samples the live video mipmap so walls, ceiling, floor,
+  and leather seats pick up the film's exact colors with zero lag. Turning **Screen light** off switches live to a
+  direct compositor layer with hardware super-sampling and sharpening (`HIGHEST_QUALITY`) for lower GPU usage.
 
 ### Your own room (Passthrough)
 
-- **Passthrough & dimmer.** Watch in your real room through the headset cameras—2D or stereoscopic 3D—with a continuous **Room dim** slider (0–90%) to darken your surroundings for higher contrast.
-- **Clean upright floating window.** Grab the centered white bar below the screen (or any edge) to move it smoothly while staying upright, drag any corner to resize freely, or switch to **Curved** mode.
-- **Bed Mode.** Use **Bring in front of me** while lying down looking up (>18°) to place the screen comfortably overhead with zero roll in Passthrough or Void.
+- **Passthrough & Room Dimmer.** Watch in your real room through the headset cameras — 2D or stereoscopic 3D — with a
+  continuous **Room dim** slider (0–90%) to darken your surroundings for higher contrast.
+- **Clean upright floating window.** Grab the centered white bar below the screen (or any edge) to move it smoothly
+  while staying upright (zero pitch or roll tilt), drag any corner handle to resize freely, pick from **Size** and
+  **Distance** presets, or switch to **Curved** mode.
+- **Bed Mode (6DoF).** Use **Bring in front of me** while lying down looking up (>18°) to place the screen comfortably
+  overhead with zero roll in Passthrough or Void.
 
 ### 3D
 
-- **Stereoscopic 3D.** Side-by-side and over-under films, half or full frame, with one picture per eye, supported on both ExoPlayer and libmpv.
-- **Detected for you.** From tags in the name (`3D`, `SBS`, `HSBS`, `OU`, `HOU`, `TAB`), or from the picture itself when the name does not say.
+- **Stereoscopic 3D.** Side-by-side and over-under films, half or full frame, with one picture per eye — supported on
+  both **ExoPlayer** and **libmpv** (no forced engine override).
+- **Detected for you.** From tags in the name (`3D`, `SBS`, `HSBS`, `OU`, `HOU`, `TAB`), or automatically from the
+  picture itself when the name does not say.
 - **Picture format & eye swap.** Override 3D layout live while playing, watch a 3D film flat, or swap left/right eyes.
-- **Smart subtitle depth.** Subtitles automatically sit in front of 3D films so pop-out effects don't cross them, while player controls snap flush with the screen edges whenever opened.
+- **Smart subtitle depth.** Subtitles automatically sit slightly in front of 3D films so pop-out effects do not cross
+  them, while player controls snap flush with the screen edges whenever opened.
 
 ### Playback & Comfort
 
 - **Display matched to the film.** 72 Hz for 24 fps, 90 for 30, 100 for 25 and 50, 120 for 60.
-- **Sharpness & performance.** `HIGHEST_QUALITY` compositor filtering on UI and direct video panels, async startup bootstrap, and automatic LiquidGlass bypass on Quest for smooth browsing.
-- **Controller shortcuts & auto-hiding rays.** Thumbstick left/right seeks 10 seconds, thumbstick up/down adjusts volume, B/Y closes overlays or pauses, Menu/thumbstick click opens Cinema options—and idle controller laser rays fade away after 3 seconds while watching.
-- **Interface scale & Dialogue boost.** Toggle larger VR UI scale (115%) for effortless readability and enable Dialogue boost (+4 dB clarity) directly from Cinema options.
-- **Sources ranked for the headset & auto-fallback.** Automatic selection favors Quest-compatible streams and seamlessly advances to the next source if one fails.
+- **Sharpness & performance.** `HIGHEST_QUALITY` compositor filtering on UI and direct video panels, async storage
+  bootstrap for faster cold launch, read-ahead buffering over four connections, and automatic LiquidGlass offscreen
+  blur bypass on Quest for smooth browsing.
+- **VR-tuned interface & subtitles.** Larger pointer-friendly hit targets (48 dp), subtle hover highlight on posters
+  and stream cards, optional **Large (115%)** UI scale, readable VR default subtitles (32 sp with soft dark backdrop),
+  and **Dialogue boost** (+4 dB clarity) right in Cinema options.
+- **Auto-hiding controller rays.** Idle controller pointers automatically fade out after 3 seconds while watching with
+  the HUD hidden, and reappear as soon as you move or press a button.
+- **Sources ranked for the headset & auto-fallback.** Automatic selection favors Quest-compatible streams and seamlessly
+  advances to the next source if one fails.
+- **External players.** Launching an external player opens cleanly in its own Horizon OS window and reports progress
+  back when you return.
+
+#### Controller shortcuts
+
+| Input | Action |
+|---|---|
+| Thumbstick Left / Right | Seek backward / forward 10 s |
+| Thumbstick Up / Down | Volume up / down |
+| `B` / `Y` | Close open overlays, or play / pause |
+| `Menu` (left controller) | Toggle Cinema options (browsing or watching) |
+| Thumbstick Click (L / R) | Toggle Cinema options while watching |
 
 ### Known limits
 
@@ -113,7 +148,7 @@ NuvioVR carries everything Nuvio Enhanced adds to Nuvio Mobile, up to `1.1.0-bet
 
 ## Build from source
 
-Requires Android Studio with the Android SDK and NDK, and Rust with `cargo-ndk` and the Android arm64 target:
+Requires Java 21, Android Studio with the Android SDK and NDK, and Rust with `cargo-ndk` and the Android arm64 target:
 
 ```bash
 rustup target add aarch64-linux-android
@@ -129,6 +164,13 @@ cd NuvioEnhanced-VR
 The APK lands in `androidApp/build/outputs/apk/full/debug/`. A debug build is signed with your own debug key, so it
 does not install over a release from this page: uninstall one before installing the other.
 
+You can also preview the 3D rooms and screen-glow shader directly in a desktop browser without a headset:
+
+```bash
+python -m http.server 8765
+# Open http://localhost:8765/androidApp/quest3d/preview/
+```
+
 This fork tracks the `enhanced` branch of Nuvio Enhanced. The headset code lives in its own files and touches the
 original ones a line at a time, so merges stay small.
 
@@ -138,6 +180,8 @@ Nuvio is built by [NuvioMedia](https://github.com/NuvioMedia), and Nuvio Enhance
 [luqmanfadlli](https://github.com/luqmanfadlli) and its contributors. All credit for the app itself belongs to them.
 This repository only adds the headset experience on top of their work. If you enjoy Nuvio,
 [support the upstream project](https://nuvio.tv/support).
+
+The Japanese Loft environment is adapted from *"Loft 16 interior"* by `dasy444` (Sketchfab).
 
 ## License
 
