@@ -148,6 +148,12 @@ interface Stereo3dCinema {
      * and opens in Horizon OS without bringing the 3D cinema room along.
      */
     fun launchExternalActivity(intent: Any): Boolean = false
+
+    /** Signals that the cold-start cinema entrance animation began on the app screen. */
+    fun onAppIntroStarted() {}
+
+    /** Signals that the cold-start cinema entrance animation finished revealing the app. */
+    fun onAppIntroFinished() {}
 }
 
 object Stereo3d {

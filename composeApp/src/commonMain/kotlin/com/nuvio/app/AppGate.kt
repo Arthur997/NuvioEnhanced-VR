@@ -169,10 +169,23 @@ internal fun AppGate(
     val gateScope = rememberCoroutineScope()
     var gateScreen by rememberSaveable { mutableStateOf(AppGateScreen.Loading.name) }
     var introHoldElapsed by rememberSaveable { mutableStateOf(false) }
-    val playLaunchIntro = remember { !introHoldElapsed && com.nuvio.app.features.player.Stereo3d.cinema == null } // Quest 3D hook: keep NuvioVR wordmark intro on headset
+    val isHeadset = remember { com.nuvio.app.features.player.Stereo3d.cinema != null }
+    val playLaunchIntro = remember { !introHoldElapsed && !isHeadset } // Quest 3D hook: play Quest cinema intro on headset
     LaunchedEffect(Unit) {
-        kotlinx.coroutines.delay(if (playLaunchIntro) AppLaunchIntroMaxDurationMs else AppIntroMinDurationMs)
+        kotlinx.coroutines.delay(
+            when {
+                isHeadset -> QuestCinemaIntroHoldMs
+                playLaunchIntro -> AppLaunchIntroMaxDurationMs
+                else -> AppIntroMinDurationMs
+            },
+        )
         introHoldElapsed = true
+    }
+    LaunchedEffect(gateScreen, isHeadset) {
+        if (isHeadset && gateScreen != AppGateScreen.Loading.name) {
+            kotlinx.coroutines.delay(QuestCinemaIntroFadeMs.toLong())
+            com.nuvio.app.features.player.Stereo3d.cinema?.onAppIntroFinished()
+        }
     }
     var editingProfile by remember { mutableStateOf<NuvioProfile?>(null) }
     var profileEditReturnScreen by rememberSaveable { mutableStateOf(AppGateScreen.ProfileSelection.name) }
@@ -576,17 +589,26 @@ internal fun AppGate(
             targetState = gateScreen,
             label = "app_gate",
             transitionSpec = {
-                (fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.94f))
-                    .togetherWith(fadeOut(tween(250)))
+                if (isHeadset && initialState == AppGateScreen.Loading.name) {
+                    fadeIn(tween(QuestCinemaIntroFadeMs))
+                        .togetherWith(fadeOut(tween(QuestCinemaIntroFadeMs)))
+                } else {
+                    (fadeIn(tween(400)) + scaleIn(tween(400), initialScale = 0.94f))
+                        .togetherWith(fadeOut(tween(250)))
+                }
             },
         ) { currentGate ->
             when (currentGate) {
                 AppGateScreen.Loading.name -> {
-                    AppIntroContent(
-                        modifier = Modifier.fillMaxSize(),
-                        playIntro = playLaunchIntro,
-                        onIntroFinished = { introHoldElapsed = true },
-                    )
+                    if (isHeadset) {
+                        QuestCinemaIntroContent(modifier = Modifier.fillMaxSize())
+                    } else {
+                        AppIntroContent(
+                            modifier = Modifier.fillMaxSize(),
+                            playIntro = playLaunchIntro,
+                            onIntroFinished = { introHoldElapsed = true },
+                        )
+                    }
                 }
                 AppGateScreen.Auth.name -> {
                     AuthScreen(

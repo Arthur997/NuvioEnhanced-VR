@@ -22,6 +22,7 @@ private const val SEAT_HEIGHT_OFFSET_KEY = "seat_height_offset_meters"
 internal const val MIN_SEAT_HEIGHT_OFFSET_METERS = -0.30f
 internal const val MAX_SEAT_HEIGHT_OFFSET_METERS = 0.30f
 internal const val MAX_PASSTHROUGH_DIM_PERCENT = 0.90f
+internal const val DEFAULT_HOUSE_LIGHT_PERCENT = 0.80f
 internal const val UI_SCALE_DEFAULT = 1.0f
 internal const val UI_SCALE_LARGE = 1.15f
 
@@ -37,9 +38,12 @@ internal class CinemaPreferences(context: Context) {
     var houseLightPercent: Float
         get() {
             if (preferences.contains(HOUSE_LIGHT_PERCENT_KEY)) {
-                return preferences.getFloat(HOUSE_LIGHT_PERCENT_KEY, HouseLight.Medium.sliderPercent).coerceIn(0f, 1f)
+                return preferences.getFloat(HOUSE_LIGHT_PERCENT_KEY, DEFAULT_HOUSE_LIGHT_PERCENT).coerceIn(0f, 1f)
             }
-            return savedEntry(HOUSE_LIGHT_KEY, HouseLight.Medium).sliderPercent
+            if (preferences.contains(HOUSE_LIGHT_KEY)) {
+                return savedEntry(HOUSE_LIGHT_KEY, HouseLight.Medium).sliderPercent
+            }
+            return DEFAULT_HOUSE_LIGHT_PERCENT
         }
         set(value) = preferences.edit().putFloat(HOUSE_LIGHT_PERCENT_KEY, value.coerceIn(0f, 1f)).apply()
 

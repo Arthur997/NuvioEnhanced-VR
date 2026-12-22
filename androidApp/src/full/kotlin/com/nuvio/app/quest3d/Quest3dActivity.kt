@@ -77,6 +77,7 @@ import com.nuvio.app.features.player.Stereo3dImmersiveScreen
 import com.nuvio.app.features.player.StereoLayout
 import com.nuvio.app.features.player.quest3d.Quest3dPlayerHost
 import kotlin.math.abs
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 private const val TAG = "Quest3d"
@@ -99,6 +100,19 @@ private const val CURVED_OVERLAY_RADIUS_DELTA_METERS = 0.03f
 // Smooth cinema house-light fade durations when film plays vs pauses.
 private const val HOUSE_LIGHT_FADE_DOWN_SECONDS = 1.2f
 private const val HOUSE_LIGHT_FADE_UP_SECONDS = 0.6f
+
+// Cold-start cinema entrance lighting: dark room (0%) smoothly rising to 80% in 1.0s (cubic ease-in-out).
+private const val INTRO_LIGHT_TARGET_PERCENT = 0.80f
+private const val INTRO_LIGHT_RISE_SECONDS = 1.0f
+private const val INTRO_LIGHT_FALLBACK_START_SECONDS = 1.5f
+private const val INTRO_LIGHT_HOLD_TIMEOUT_SECONDS = 5.5f
+
+private enum class IntroLightPhase {
+    WaitingForIntro,
+    Rising,
+    HoldingAtTarget,
+    Idle,
+}
 
 /**
  * How the video screen is built. The room light needs a screen whose picture can be read back,
@@ -173,8 +187,12 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
 
     private var selectedSurroundings by mutableStateOf(Surroundings.Cinema)
     private var selectedSeat by mutableStateOf(CinemaSeat.Middle)
-    private var houseLightPercent by mutableStateOf(HouseLight.Medium.sliderPercent)
-    private var displayedHouseLightPercent = HouseLight.Medium.sliderPercent
+    private var houseLightPercent by mutableStateOf(DEFAULT_HOUSE_LIGHT_PERCENT)
+    private var displayedHouseLightPercent = DEFAULT_HOUSE_LIGHT_PERCENT
+    private var introLightPhase = IntroLightPhase.Idle
+    private var introLightWaitElapsed = 0f
+    private var introLightRiseElapsed = 0f
+    private var introLightHoldElapsed = 0f
     private var autoDimHouseLightsOnPlay by mutableStateOf(true)
     private var houseLightManualOverrideDuringPlayback = false
     private var floatingWidthMeters by mutableStateOf(FloatingScreenSize.Large.widthMeters)
@@ -435,7 +453,16 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         selectedSurroundings = roomPreview?.surroundings ?: preferences.surroundings
         selectedSeat = roomPreview?.seat ?: preferences.seat
         houseLightPercent = roomPreview?.houseLight?.sliderPercent ?: preferences.houseLightPercent
-        displayedHouseLightPercent = houseLightPercent
+        if (roomPreview == null) {
+            displayedHouseLightPercent = 0f
+            introLightPhase = IntroLightPhase.WaitingForIntro
+            introLightWaitElapsed = 0f
+            introLightRiseElapsed = 0f
+            introLightHoldElapsed = 0f
+        } else {
+            displayedHouseLightPercent = houseLightPercent
+            introLightPhase = IntroLightPhase.Idle
+        }
         autoDimHouseLightsOnPlay = preferences.autoDimHouseLightsOnPlay
         floatingWidthMeters = (roomPreview?.floatingScreenSize?.widthMeters ?: preferences.floatingScreenWidthMeters)
             .coerceIn(SMALLEST_FLOATING_SCREEN_WIDTH_METERS, LARGEST_FLOATING_SCREEN_WIDTH_METERS)
@@ -880,7 +907,62 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
         followLayoutProbe()
     }
 
+    override fun onAppIntroStarted() {
+        mainHandler.post {
+            if (introLightPhase == IntroLightPhase.WaitingForIntro) {
+                introLightPhase = IntroLightPhase.Rising
+                introLightRiseElapsed = 0f
+            }
+        }
+    }
+
+    override fun onAppIntroFinished() {
+        mainHandler.post {
+            if (introLightPhase != IntroLightPhase.Idle) {
+                introLightPhase = IntroLightPhase.Idle
+            }
+        }
+    }
+
     private fun updateHouseLightsFade(dtSeconds: Float) {
+        when (introLightPhase) {
+            IntroLightPhase.WaitingForIntro -> {
+                displayedHouseLightPercent = 0f
+                lighting?.houseLightPercent = 0f
+                introLightWaitElapsed += dtSeconds
+                if (introLightWaitElapsed >= INTRO_LIGHT_FALLBACK_START_SECONDS) {
+                    introLightPhase = IntroLightPhase.Rising
+                    introLightRiseElapsed = 0f
+                }
+                return
+            }
+            IntroLightPhase.Rising -> {
+                introLightRiseElapsed += dtSeconds
+                val progress = (introLightRiseElapsed / INTRO_LIGHT_RISE_SECONDS).coerceIn(0f, 1f)
+                val eased = if (progress < 0.5f) {
+                    4f * progress * progress * progress
+                } else {
+                    1f - (-2f * progress + 2f).pow(3) / 2f
+                }
+                displayedHouseLightPercent = INTRO_LIGHT_TARGET_PERCENT * eased
+                lighting?.houseLightPercent = displayedHouseLightPercent
+                if (progress >= 1f) {
+                    introLightPhase = IntroLightPhase.HoldingAtTarget
+                    introLightHoldElapsed = 0f
+                }
+                return
+            }
+            IntroLightPhase.HoldingAtTarget -> {
+                displayedHouseLightPercent = INTRO_LIGHT_TARGET_PERCENT
+                lighting?.houseLightPercent = INTRO_LIGHT_TARGET_PERCENT
+                introLightHoldElapsed += dtSeconds
+                if (introLightHoldElapsed >= INTRO_LIGHT_HOLD_TIMEOUT_SECONDS) {
+                    introLightPhase = IntroLightPhase.Idle
+                }
+                return
+            }
+            IntroLightPhase.Idle -> Unit
+        }
         val activelyPlaying = playback != null && Stereo3d.isFilmActivelyPlaying
         if (!activelyPlaying) {
             houseLightManualOverrideDuringPlayback = false
@@ -934,6 +1016,7 @@ class Quest3dActivity : AppSystemActivity(), Stereo3dImmersiveScreen, Stereo3dCi
 
     private fun selectHouseLightPercent(percent: Float) {
         val clamped = percent.coerceIn(0f, 1f)
+        introLightPhase = IntroLightPhase.Idle
         houseLightPercent = clamped
         preferences.houseLightPercent = clamped
         if (playback != null && Stereo3d.isFilmActivelyPlaying) {

@@ -1,0 +1,1062 @@
+<!doctype html>
+<!--
+  Interactive WebGL2 PC preview for tuning the NuvioVR cold-start cinema entrance animation
+  without rebuilding the Android APK. Uses the exact room models (`cinema_room.glb`, `loft.glb`),
+  exact lighting curve (`houseLightLinearLevel` in `CinemaLighting.kt`), and exact NuvioVR assets.
+
+  From the repository root:
+      python -m http.server 8765
+  then open http://localhost:8765/androidApp/quest3d/preview/intro.html
+-->
+<meta charset="utf-8">
+<title>NuvioVR — Preview da Animação de Entrada</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    background: #000;
+    overflow: hidden;
+    font: 13px/1.35 system-ui, -apple-system, sans-serif;
+    color: #e4e4e7;
+    user-select: none;
+  }
+  canvas { display: block; cursor: grab; }
+  canvas:active { cursor: grabbing; }
+
+  #topBar {
+    position: fixed; left: 12px; top: 12px; right: 12px;
+    display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: center;
+    background: rgba(14, 14, 20, 0.88); backdrop-filter: blur(10px);
+    border: 1px solid #2d2d3a; border-radius: 12px; padding: 10px 14px;
+    z-index: 10;
+  }
+  #bottomBar {
+    position: fixed; left: 12px; bottom: 12px; right: 12px;
+    display: flex; flex-direction: column; gap: 8px;
+    background: rgba(14, 14, 20, 0.88); backdrop-filter: blur(10px);
+    border: 1px solid #2d2d3a; border-radius: 12px; padding: 10px 14px;
+    z-index: 10;
+  }
+  .row {
+    display: flex; flex-wrap: wrap; gap: 10px 14px; align-items: center;
+  }
+  label { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+  select, button {
+    background: #23232f; color: #f4f4f5; border: 1px solid #3f3f52;
+    border-radius: 7px; padding: 5px 10px; font: inherit; cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  select:hover, button:hover { background: #2e2e3e; border-color: #5a5a75; }
+  button.primary {
+    background: linear-gradient(135deg, #0ea5e9, #8b5cf6);
+    border-color: transparent; color: #fff; font-weight: 600;
+  }
+  button.primary:hover { filter: brightness(1.1); }
+  input[type="range"] { width: 90px; accent-color: #38bdf8; cursor: pointer; }
+  #timeline { flex: 1; min-width: 180px; width: auto; }
+  .val { font-variant-numeric: tabular-nums; color: #93c5fd; min-width: 36px; text-align: right; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.1);
+    border-radius: 999px; padding: 3px 10px; font-size: 12px;
+    font-variant-numeric: tabular-nums; color: #d4d4d8;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #38bdf8; }
+  #status { margin-left: auto; color: #a1a1aa; font-size: 12px; }
+  #hint {
+    font-size: 11px; color: #8c8c9e; display: flex; justify-content: space-between; gap: 12px;
+  }
+  .hidden { display: none !important; }
+  #copyToast {
+    position: fixed; top: 76px; right: 20px; z-index: 20;
+    background: #10b981; color: #041f15; font-weight: 600;
+    padding: 7px 14px; border-radius: 8px; opacity: 0; pointer-events: none;
+    transition: opacity 0.2s;
+  }
+  #copyToast.show { opacity: 1; }
+</style>
+
+<div id="topBar">
+  <button id="replayBtn" class="primary">▶ Replay (Espaço)</button>
+  <button id="playPauseBtn">⏸ Pausar</button>
+  <label>Sala <select id="room"></select></label>
+  <label>Assento <select id="seat"></select></label>
+  <label>Estilo <select id="styleSelect"></select></label>
+  <label>Curva luz <select id="curveSelect"></select></label>
+  <label><input type="checkbox" id="screenGlowToggle"> Simular glow da tela</label>
+  <label><input type="checkbox" id="fisheyeToggle"> Fish-Eye</label>
+  <button id="snapBtn">📸 Salvar PNG</button>
+  <button id="copyBtn">📋 Copiar parâmetros</button>
+  <span id="status">Carregando...</span>
+</div>
+
+<div id="copyToast">Parâmetros copiados! Cole no chat para aplicar no APK.</div>
+
+<div id="bottomBar">
+  <div class="row">
+    <span class="pill"><span class="dot" id="phaseDot"></span><span id="phaseLabel">Aguardando</span></span>
+    <span class="pill">Tempo: <strong id="timeLabel">0.00s</strong> / <span id="totalLabel">4.00s</span></span>
+    <span class="pill">Luz sala: <strong id="lightPctLabel">0%</strong></span>
+    <input type="range" id="timeline" min="0" max="4.0" step="0.01" value="0">
+  </div>
+  <div class="row">
+    <label>Duração total <input type="range" id="totalDur" min="2.5" max="6.0" step="0.1" value="4.0"><span class="val" id="totalDurVal">4.0s</span></label>
+    <label>Luz alvo <input type="range" id="lightTarget" min="0" max="100" step="5" value="80"><span class="val" id="lightTargetVal">80%</span></label>
+    <label>Início luz <input type="range" id="lightDelay" min="0.0" max="2.5" step="0.1" value="0.0"><span class="val" id="lightDelayVal">0.0s</span></label>
+    <label>Subida luz <input type="range" id="lightDur" min="0.8" max="4.5" step="0.1" value="1.0"><span class="val" id="lightDurVal">1.0s</span></label>
+    <label>Halo logo <input type="range" id="haloStrength" min="0" max="100" step="5" value="50"><span class="val" id="haloStrengthVal">50%</span></label>
+    <label>Crossfade app <input type="range" id="fadeDur" min="0.2" max="1.4" step="0.05" value="0.75"><span class="val" id="fadeDurVal">0.75s</span></label>
+  </div>
+  <div id="hint">
+    <span>Arraste para olhar ao redor (como no VR) · Scroll = zoom · Espaço = Replay · H = ocultar barra (tela limpa)</span>
+    <span>Curva real do Quest: houseLightLinearLevel(p) = p^1.6</span>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+
+const MODELS = '../../src/full/assets/quest3d/';
+const LOGO_WORDMARK_URL = '../../../composeApp/src/commonMain/composeResources/drawable/app_logo_wordmark.png';
+const LOGO_ICON_URL = '../../../composeApp/src/commonMain/composeResources/drawable/app_icon_original.png';
+const APP_UI_URL = '../../../prints/catalogo.png';
+const EYE_HEIGHT = 1.15;
+
+// Exact match to CinemaLighting.kt: houseLightLinearLevel(sliderPercent)
+function houseLightLinearLevel(sliderPercent) {
+  const clamped = Math.max(0, Math.min(1, sliderPercent));
+  return clamped <= 0.005 ? 0 : Math.pow(clamped, 1.6);
+}
+
+const ROOMS = {
+  'Cinema': {
+    model: 'cinema_room.glb',
+    usesBakedHouseLight: true,
+    defaultGain: 1.50,
+    screenWidth: 14,
+    screenHeight: 7.875,
+    screenCenterY: 0.9 + 7.875 / 2,
+    seats: {
+      Front: [0, 0.3 + 3 * 0.75, -9],
+      Middle: [0, 0.3 + 5 * 0.75, -12],
+      Back: [0, 0.3 + 7 * 0.75, -15],
+    },
+  },
+  'Loft': {
+    model: 'loft.glb',
+    usesBakedHouseLight: false,
+    defaultGain: 1.25,
+    screenWidth: 4,
+    screenHeight: 4 * 9 / 16,
+    screenCenterY: 1.5,
+    seats: {
+      Front: [0, -0.05, -3.6],
+      Middle: [0, -0.05, -5.0],
+      Back: [0, -0.05, -5.0],
+    },
+  },
+  'Void': {
+    model: null,
+    usesBakedHouseLight: true,
+    defaultGain: 1.55,
+    screenWidth: 14,
+    screenHeight: 7.875,
+    screenCenterY: 0.9 + 7.875 / 2,
+    seats: {
+      Front: [0, 0.3 + 3 * 0.75, -9],
+      Middle: [0, 0.3 + 5 * 0.75, -12],
+      Back: [0, 0.3 + 7 * 0.75, -15],
+    },
+  },
+};
+
+const CURVES = {
+  'Suave (Ease-In-Out)': (x) => x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2,
+  'Cinema (Começo lento)': (x) => Math.pow(x, 2.2) / (Math.pow(x, 2.2) + Math.pow(1 - x, 1.6)),
+  'Rápido (Ease-Out)': (x) => 1 - Math.pow(1 - x, 3),
+  'Linear': (x) => x,
+};
+
+const STYLES = [
+  'Projeção Cinema (Glow + Shimmer)',
+  'Cortina de Luz (Horizontal Reveal)',
+  'Pulso Minimalista (Clean)',
+  'Ícone → Wordmark',
+];
+
+const ALWAYS_LIT_MATERIALS = new Set(['exit-sign', 'projection-window']);
+const HOUSE_LAMP_MATERIALS = new Set(['step-light', 'wall-light', 'cove-light', 'lamp', 'spot']);
+
+function surfaceProfileFor(name, usesBakedHouseLight) {
+  if (!usesBakedHouseLight) {
+    const lower = (name || '').toLowerCase();
+    if (lower === 'television' || lower === 'screen') {
+      return { diffuseBoost: 0, specularStrength: 0, specularRoughness: 1, isAlwaysLit: false, receivesScreenLight: false };
+    }
+    return { diffuseBoost: 0.95, specularStrength: 0.22, specularRoughness: 0.56, isAlwaysLit: false, receivesScreenLight: true };
+  }
+  if (ALWAYS_LIT_MATERIALS.has(name)) {
+    return { diffuseBoost: 0, specularStrength: 0, specularRoughness: 1, isAlwaysLit: true, receivesScreenLight: false };
+  }
+  if (HOUSE_LAMP_MATERIALS.has(name) || name === 'screen') {
+    return { diffuseBoost: 0, specularStrength: 0, specularRoughness: 1, isAlwaysLit: false, receivesScreenLight: false };
+  }
+  switch (name) {
+    case 'leather': return { diffuseBoost: 0.54, specularStrength: 0.10, specularRoughness: 0.72, isAlwaysLit: false, receivesScreenLight: true };
+    case 'leather-dark': return { diffuseBoost: 0.44, specularStrength: 0.09, specularRoughness: 0.76, isAlwaysLit: false, receivesScreenLight: true };
+    case 'cup-rim': return { diffuseBoost: 0.30, specularStrength: 0.45, specularRoughness: 0.28, isAlwaysLit: false, receivesScreenLight: true };
+    case 'slats': case 'dado': case 'dado-cap':
+      return { diffuseBoost: 1.05, specularStrength: 0.14, specularRoughness: 0.62, isAlwaysLit: false, receivesScreenLight: true };
+    case 'panel': case 'panel-dark':
+      return { diffuseBoost: 1.25, specularStrength: 0.03, specularRoughness: 0.84, isAlwaysLit: false, receivesScreenLight: true };
+    case 'drape': case 'pelmet': case 'masking':
+      return { diffuseBoost: 1.15, specularStrength: 0.02, specularRoughness: 0.86, isAlwaysLit: false, receivesScreenLight: true };
+    case 'ceiling':
+      return { diffuseBoost: 1.20, specularStrength: 0.02, specularRoughness: 0.86, isAlwaysLit: false, receivesScreenLight: true };
+    case 'carpet': case 'riser': case 'stage':
+      return { diffuseBoost: 1.05, specularStrength: 0.00, specularRoughness: 0.94, isAlwaysLit: false, receivesScreenLight: true };
+    case 'door': case 'door-frame':
+      return { diffuseBoost: 0.30, specularStrength: 0.12, specularRoughness: 0.60, isAlwaysLit: false, receivesScreenLight: true };
+    default:
+      return { diffuseBoost: 0.16, specularStrength: 0.05, specularRoughness: 0.74, isAlwaysLit: false, receivesScreenLight: true };
+  }
+}
+
+// --- Offscreen canvas for the intro screen (power-of-2 for mipmaps!) ---
+const SCREEN_TEX_W = 1024;
+const SCREEN_TEX_H = 512;
+const screenCanvas = document.createElement('canvas');
+screenCanvas.width = SCREEN_TEX_W;
+screenCanvas.height = SCREEN_TEX_H;
+const ctx = screenCanvas.getContext('2d');
+
+const screenTexture = new THREE.CanvasTexture(screenCanvas);
+screenTexture.flipY = false;
+screenTexture.wrapS = THREE.ClampToEdgeWrapping;
+screenTexture.wrapT = THREE.ClampToEdgeWrapping;
+screenTexture.generateMipmaps = true;
+screenTexture.minFilter = THREE.LinearMipmapLinearFilter;
+screenTexture.magFilter = THREE.LinearFilter;
+screenTexture.colorSpace = THREE.NoColorSpace;
+
+function loadImage(src) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => resolve(null);
+    img.src = src;
+  });
+}
+
+let logoWordmark = null;
+let logoIcon = null;
+let assetsLoaded = false;
+
+Promise.all([
+  loadImage(LOGO_WORDMARK_URL),
+  loadImage(LOGO_ICON_URL),
+]).then(([wm, icon]) => {
+  logoWordmark = wm;
+  logoIcon = icon;
+  assetsLoaded = true;
+  renderAtCurrentTime();
+  checkReadyFlag();
+});
+
+function clamp01(v) { return Math.max(0, Math.min(1, v)); }
+function smoothstep(edge0, edge1, x) {
+  if (edge1 <= edge0) return x >= edge1 ? 1 : 0;
+  const t = clamp01((x - edge0) / (edge1 - edge0));
+  return t * t * (3 - 2 * t);
+}
+function easeOutCubic(x) { const t = clamp01(x); return 1 - Math.pow(1 - t, 3); }
+function easeOutBack(x) {
+  const t = clamp01(x);
+  const c1 = 1.25;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
+}
+
+// --- Faithful GLSL port of androidApp/src/full/shaders/cinema_room.frag ---
+const ROOM_VERT = /* glsl */`
+  varying vec2 vUv;
+  varying vec4 vColor;
+  varying vec3 vScenePos;
+  varying vec3 vSceneNormal;
+  uniform bool uHasVertexColor;
+  uniform bool uHasColorAlpha;
+
+  void main() {
+    vUv = uv;
+    #ifdef USE_COLOR_ALPHA
+      vColor = uHasVertexColor ? color : vec4(1.0);
+    #elif defined(USE_COLOR)
+      vColor = uHasVertexColor ? vec4(color.rgb, 1.0) : vec4(1.0);
+    #else
+      vColor = vec4(1.0);
+    #endif
+
+    vec4 wPos = modelMatrix * vec4(position, 1.0);
+    vScenePos = vec3(wPos.x, wPos.y, -wPos.z);
+
+    mat3 nMat = mat3(modelMatrix);
+    vec3 wNorm = normalize(nMat * normal);
+    vSceneNormal = normalize(vec3(wNorm.x, wNorm.y, -wNorm.z));
+
+    gl_Position = projectionMatrix * viewMatrix * wPos;
+  }
+`;
+
+const ROOM_FRAG = /* glsl */`
+  precision highp float;
+
+  varying vec2 vUv;
+  varying vec4 vColor;
+  varying vec3 vScenePos;
+  varying vec3 vSceneNormal;
+
+  uniform sampler2D uAlbedoMap;
+  uniform bool uHasAlbedoMap;
+  uniform sampler2D uScreenTex;
+  uniform float uAlphaCutoff;
+
+  uniform vec4 uAlbedoFactor;
+  uniform vec4 uScreenCenterW;
+  uniform vec4 uScreenSizeMip;
+  uniform vec4 uRoomParams;
+  uniform vec3 uSceneEyePos;
+
+  float saturate(float x) { return clamp(x, 0.0, 1.0); }
+  vec3 srgbToLinear(vec3 s) { return pow(max(s, vec3(0.0)), vec3(2.2)); }
+  vec3 linearToSrgb(vec3 l) { return pow(max(l, vec3(0.0)), vec3(1.0 / 2.2)); }
+
+  vec3 sampleScreenColor(vec2 uv, float lod) {
+    vec2 clamped = clamp(uv, vec2(0.03), vec2(0.97));
+    vec3 colSrgb = textureLod(uScreenTex, clamped, lod).rgb;
+    vec3 col = srgbToLinear(colSrgb);
+    float luma = dot(col, vec3(0.2126, 0.7152, 0.0722));
+    return max(vec3(0.0), mix(vec3(luma), col, 1.40));
+  }
+
+  float dither16(vec2 p) { return fract(dot(p, vec2(36.0, 7.0) / 16.0)); }
+
+  void main() {
+    vec4 baseSample = uHasAlbedoMap ? texture(uAlbedoMap, vUv) : vec4(1.0);
+    if (uAlphaCutoff > 0.0 && baseSample.a < uAlphaCutoff) discard;
+    vec3 baseTex = uHasAlbedoMap ? srgbToLinear(baseSample.rgb) : vec3(1.0);
+
+    float houseLightLevel   = uAlbedoFactor.x;
+    float screenGlowGain    = uAlbedoFactor.y;
+    float specularStrength  = uAlbedoFactor.z;
+    float specularRoughness = clamp(uAlbedoFactor.w, 0.12, 0.98);
+
+    vec3  screenCenter     = uScreenCenterW.xyz;
+    float screenHalfWidth  = max(uScreenCenterW.w, 0.1);
+    float screenHalfHeight = max(uScreenSizeMip.x, 0.1);
+    float maxMip           = uScreenSizeMip.w;
+    float roomMode         = uRoomParams.z;
+    float diffuseBoost     = uRoomParams.w;
+
+    vec3 color = baseTex * vColor.rgb * houseLightLevel;
+
+    if (screenGlowGain > 0.001) {
+      vec3 P = vScenePos;
+      vec3 eyeVec = uSceneEyePos - P;
+      vec3 V = normalize(eyeVec);
+      vec3 N = normalize(vSceneNormal);
+      if (dot(N, V) < 0.0) N = -N;
+
+      float texLuma = dot(baseTex, vec3(0.299, 0.587, 0.114));
+      if (specularStrength > 0.06 && dot(eyeVec, eyeVec) < 56.0) {
+        vec3 dPdx = dFdx(P);
+        vec3 dPdy = dFdy(P);
+        float dHdx = dFdx(texLuma);
+        float dHdy = dFdy(texLuma);
+        vec3 r1 = cross(dPdy, N);
+        vec3 r2 = cross(N, dPdx);
+        float det = dot(dPdx, r1);
+        float bumpStrength = mix(0.22, 0.08, step(0.5, roomMode));
+        if (abs(det) > 1e-6) {
+          vec3 surfGrad = sign(det) * (dHdx * r1 + dHdy * r2);
+          N = normalize(N - (surfGrad / abs(det)) * bumpStrength);
+          if (dot(N, V) < 0.0) N = -N;
+        }
+      }
+      float screenOcclusion = clamp(vColor.a, 0.0, 1.0);
+      float screenScale = max(screenHalfWidth + screenHalfHeight, 1.0);
+      float diffuseLod = clamp(maxMip - 1.25, 0.0, maxMip);
+
+      vec3 diffuseIrradiance = vec3(0.0);
+      vec3 avgScreenColor = vec3(0.0);
+      for (int iy = 0; iy < 2; ++iy) {
+        float pv = (float(iy) + 0.5) * 0.5;
+        float py = screenCenter.y + (1.0 - pv * 2.0) * screenHalfHeight;
+        for (int ix = 0; ix < 3; ++ix) {
+          float pu = (float(ix) + 0.5) / 3.0;
+          float px = screenCenter.x + (pu * 2.0 - 1.0) * screenHalfWidth;
+          vec3 patchColor = sampleScreenColor(vec2(pu, pv), diffuseLod);
+          avgScreenColor += patchColor;
+          vec3 toPatch = vec3(px, py, screenCenter.z) - P;
+          float dist = length(toPatch);
+          vec3 L = toPatch / max(dist, 0.05);
+          float emitCos = saturate((L.z + 0.12) / 1.12);
+          float catchCos = saturate((dot(N, L) + 0.22) / 1.22);
+          float normDist = dist / screenScale;
+          float atten = 1.0 / (0.32 + normDist * normDist * 1.35);
+          diffuseIrradiance += patchColor * (emitCos * catchCos * atten);
+        }
+      }
+      diffuseIrradiance *= (1.0 / 6.0);
+      avgScreenColor *= (1.0 / 6.0);
+
+      float roomDepthFade = 1.0 / (1.0 + max(0.0, screenCenter.z - P.z) / (screenScale * 1.4));
+      vec3 bounceIrradiance = avgScreenColor * (0.14 * roomDepthFade * (0.45 + 0.55 * saturate(-N.z * 0.5 + 0.5)));
+      vec3 totalDiffuse = pow(max(diffuseIrradiance + bounceIrradiance, vec3(0.0)), vec3(0.70));
+
+      vec3 cinemaAlbedo = pow(max(baseTex, vec3(0.0005)), vec3(0.72)) * 0.62;
+      vec3 genericAlbedo = baseTex * vColor.rgb * 0.65;
+      vec3 screenAlbedo = mix(cinemaAlbedo, genericAlbedo, step(0.5, roomMode)) * diffuseBoost;
+      vec3 screenDiffuse = screenAlbedo * totalDiffuse;
+
+      vec3 screenSpecular = vec3(0.0);
+      if (specularStrength > 0.005 && P.z < screenCenter.z + 0.08) {
+        vec3 R = reflect(-V, N);
+        float zToScreen = max(screenCenter.z - P.z, 0.05);
+        float t = zToScreen / max(R.z, 0.18);
+        vec2 hitXY = P.xy + R.xy * t;
+        vec2 screenMin = screenCenter.xy - vec2(screenHalfWidth, screenHalfHeight);
+        vec2 screenMax = screenCenter.xy + vec2(screenHalfWidth, screenHalfHeight);
+        vec2 closestXY = clamp(hitXY, screenMin, screenMax);
+        vec3 toSpec = vec3(closestXY, screenCenter.z) - P;
+        float specDist = length(toSpec);
+        vec3 Lspec = toSpec / max(specDist, 0.05);
+        float specU = (closestXY.x - screenCenter.x) / (2.0 * screenHalfWidth) + 0.5;
+        float specV = 0.5 - (closestXY.y - screenCenter.y) / (2.0 * screenHalfHeight);
+        float specLod = clamp(mix(2.5, maxMip - 0.5, specularRoughness), 1.5, maxMip);
+        vec3 specColor = sampleScreenColor(vec2(specU, specV), specLod);
+        float specAlign = saturate(dot(R, Lspec));
+        float specExp = mix(22.0, 2.2, specularRoughness);
+        float specLobe = pow(specAlign, specExp);
+        float NdotV = saturate(dot(N, V));
+        float fresnel = 0.35 + 0.65 * pow(1.0 - NdotV, 2.5);
+        float facingScreen = saturate((dot(N, Lspec) + 0.15) / 1.15) * saturate((Lspec.z + 0.05) / 1.05);
+        float specNormDist = specDist / screenScale;
+        float specAtten = 1.0 / (0.35 + specNormDist * specNormDist * 0.95);
+        float grainMask = clamp(0.28 + 3.2 * texLuma, 0.28, 1.25);
+        screenSpecular = specColor * (specLobe * fresnel * facingScreen * specAtten * grainMask * specularStrength * 0.55);
+      }
+
+      vec3 screenContribution = (screenDiffuse + screenSpecular) * (screenGlowGain * screenOcclusion);
+      screenContribution = screenContribution / (vec3(1.0) + screenContribution * 0.35);
+      color += screenContribution;
+    }
+
+    vec3 outSrgb = linearToSrgb(color) + (dither16(gl_FragCoord.xy) - 0.5) / 255.0;
+    gl_FragColor = vec4(saturate(outSrgb.r), saturate(outSrgb.g), saturate(outSrgb.b), baseSample.a);
+  }
+`;
+
+// --- Scene setup ---
+const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+document.body.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(75, 1, 0.05, 500);
+const world = new THREE.Group();
+world.scale.z = -1;
+scene.add(world);
+
+// Optional fisheye post-processing pass (renders wider perspective into an FBO, then warps with barrel lens)
+let fisheyeTarget = null;
+const fisheyeScene = new THREE.Scene();
+const fisheyeCamera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+const fisheyeMat = new THREE.ShaderMaterial({
+  uniforms: {
+    tDiffuse: { value: null },
+    uStrength: { value: 0.45 },
+    uAspect: { value: 16 / 9 },
+  },
+  vertexShader: /* glsl */`
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = vec4(position.xy, 0.0, 1.0);
+    }
+  `,
+  fragmentShader: /* glsl */`
+    precision highp float;
+    uniform sampler2D tDiffuse;
+    uniform float uStrength;
+    uniform float uAspect;
+    varying vec2 vUv;
+    void main() {
+      vec2 centered = (vUv - 0.5) * 2.0;
+      vec2 p = vec2(centered.x, centered.y / uAspect);
+      float r2 = dot(p, p);
+      float maxR2 = 1.0 + 1.0 / (uAspect * uAspect);
+      float scaleAtCorner = 1.0 + uStrength * maxR2;
+      vec2 warped = centered * ((1.0 + uStrength * r2) / scaleAtCorner);
+      vec2 sampleUv = warped * 0.5 + 0.5;
+      vec3 col = texture2D(tDiffuse, clamp(sampleUv, 0.0, 1.0)).rgb;
+      float vig = 1.0 - smoothstep(0.60, 1.48, length(centered)) * 0.24;
+      gl_FragColor = vec4(col * vig, 1.0);
+    }
+  `,
+});
+fisheyeScene.add(new THREE.Mesh(new THREE.PlaneGeometry(2, 2), fisheyeMat));
+
+const screenGeo = new THREE.PlaneGeometry(1, 1);
+const uvAttr = screenGeo.attributes.uv;
+for (let i = 0; i < uvAttr.count; i++) uvAttr.setY(i, 1 - uvAttr.getY(i));
+const screenMesh = new THREE.Mesh(
+  screenGeo,
+  new THREE.MeshBasicMaterial({ map: screenTexture, side: THREE.DoubleSide }),
+);
+world.add(screenMesh);
+
+// --- Controls & State ---
+const $ = (id) => document.getElementById(id);
+const fill = (id, names, chosen, onChange) => {
+  const select = $(id);
+  for (const name of names) select.add(new Option(name, name, false, name === chosen));
+  select.addEventListener('change', onChange);
+  return select;
+};
+
+const statusEl = $('status');
+const roomSelect = fill('room', Object.keys(ROOMS), 'Cinema', loadRoom);
+const seatSelect = fill('seat', ['Front', 'Middle', 'Back'], 'Middle', () => renderAtCurrentTime());
+const styleSelect = fill('styleSelect', STYLES, STYLES[3], () => replay());
+const curveSelect = fill('curveSelect', Object.keys(CURVES), 'Suave (Ease-In-Out)', () => replay());
+
+const screenGlowToggle = $('screenGlowToggle');
+const fisheyeToggle = $('fisheyeToggle');
+const timelineSlider = $('timeline');
+const totalDurEl = $('totalDur');
+const lightTargetEl = $('lightTarget');
+const lightDelayEl = $('lightDelay');
+const lightDurEl = $('lightDur');
+const haloStrengthEl = $('haloStrength');
+const fadeDurEl = $('fadeDur');
+
+function getConfig() {
+  return {
+    style: styleSelect.value,
+    curve: curveSelect.value,
+    totalDur: Number(totalDurEl.value),
+    lightTargetPct: Number(lightTargetEl.value),
+    lightDelay: Number(lightDelayEl.value),
+    lightDur: Number(lightDurEl.value),
+    haloStrength: Number(haloStrengthEl.value) / 100,
+    fadeDur: Number(fadeDurEl.value),
+    simulateScreenGlow: screenGlowToggle.checked,
+  };
+}
+
+function syncLabels() {
+  const cfg = getConfig();
+  $('totalDurVal').textContent = `${cfg.totalDur.toFixed(1)}s`;
+  $('lightTargetVal').textContent = `${cfg.lightTargetPct}%`;
+  $('lightDelayVal').textContent = `${cfg.lightDelay.toFixed(1)}s`;
+  $('lightDurVal').textContent = `${cfg.lightDur.toFixed(1)}s`;
+  $('haloStrengthVal').textContent = `${Math.round(cfg.haloStrength * 100)}%`;
+  $('fadeDurVal').textContent = `${cfg.fadeDur.toFixed(2)}s`;
+  $('totalLabel').textContent = `${cfg.totalDur.toFixed(2)}s`;
+  timelineSlider.max = String(cfg.totalDur);
+}
+
+for (const el of [totalDurEl, lightTargetEl, lightDelayEl, lightDurEl, haloStrengthEl, fadeDurEl]) {
+  el.addEventListener('input', () => {
+    syncLabels();
+    renderAtCurrentTime();
+  });
+}
+screenGlowToggle.addEventListener('change', () => renderAtCurrentTime());
+fisheyeToggle.addEventListener('change', () => {
+  camera.fov = fisheyeToggle.checked ? 114 : 75;
+  renderAtCurrentTime();
+});
+
+$('snapBtn').addEventListener('click', () => {
+  renderFrameNow();
+  const a = document.createElement('a');
+  a.download = `nuviovr_${roomSelect.value.toLowerCase()}_${fisheyeToggle.checked ? 'fisheye' : 'flat'}_${elapsed.toFixed(1)}s.png`;
+  a.href = renderer.domElement.toDataURL('image/png');
+  a.click();
+});
+
+let elapsed = 0;
+let playing = true;
+let lastFrameMs = performance.now();
+
+function replay() {
+  elapsed = 0;
+  playing = true;
+  $('playPauseBtn').textContent = '⏸ Pausar';
+  lastFrameMs = performance.now();
+  renderAtCurrentTime();
+}
+
+$('replayBtn').addEventListener('click', replay);
+$('playPauseBtn').addEventListener('click', () => {
+  if (elapsed >= getConfig().totalDur) {
+    replay();
+    return;
+  }
+  playing = !playing;
+  $('playPauseBtn').textContent = playing ? '⏸ Pausar' : '▶ Continuar';
+  lastFrameMs = performance.now();
+});
+
+timelineSlider.addEventListener('input', () => {
+  playing = false;
+  $('playPauseBtn').textContent = '▶ Continuar';
+  elapsed = Number(timelineSlider.value);
+  renderAtCurrentTime();
+});
+
+$('copyBtn').addEventListener('click', async () => {
+  const cfg = getConfig();
+  const text = JSON.stringify(cfg, null, 2);
+  try {
+    await navigator.clipboard.writeText(text);
+    const toast = $('copyToast');
+    toast.classList.add('show');
+    setTimeout(() => toast.classList.remove('show'), 2200);
+  } catch {
+    prompt('Copie os parâmetros:', text);
+  }
+});
+
+// --- Compute house light & draw intro frame onto screen canvas ---
+function computeHouseLightPercent(t, cfg) {
+  const raw = clamp01((t - cfg.lightDelay) / Math.max(cfg.lightDur, 0.05));
+  const ease = CURVES[cfg.curve] || CURVES['Suave (Ease-In-Out)'];
+  return (cfg.lightTargetPct / 100) * ease(raw);
+}
+
+function drawIntroFrame(t, cfg) {
+  const w = SCREEN_TEX_W;
+  const h = SCREEN_TEX_H;
+  const fadeStart = Math.max(0.5, cfg.totalDur - cfg.fadeDur);
+  const appReveal = smoothstep(fadeStart, cfg.totalDur, t);
+  const introAlpha = 1 - appReveal;
+
+  // Deep cinema dark background (#04060A)
+  ctx.fillStyle = '#04060a';
+  ctx.fillRect(0, 0, w, h);
+
+  // Draw the intro logo layer while visible
+  if (introAlpha > 0.002) {
+    ctx.save();
+    ctx.globalAlpha = introAlpha;
+
+    // 1. Background halo glow (cyan + violet matching NuvioVR palette)
+    const haloIn = smoothstep(0.15, 1.3, t);
+    const haloPulse = 1 + 0.05 * Math.sin(t * 2.2);
+    const haloA = cfg.haloStrength * haloIn;
+
+    if (haloA > 0.005) {
+      const gCyan = ctx.createRadialGradient(w * 0.42, h * 0.48, 8, w * 0.42, h * 0.48, w * 0.34 * haloPulse);
+      gCyan.addColorStop(0, `rgba(34, 211, 238, ${haloA * 0.42})`);
+      gCyan.addColorStop(0.5, `rgba(56, 189, 248, ${haloA * 0.14})`);
+      gCyan.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = gCyan;
+      ctx.fillRect(0, 0, w, h);
+
+      const gPurple = ctx.createRadialGradient(w * 0.58, h * 0.54, 8, w * 0.58, h * 0.54, w * 0.36 * haloPulse);
+      gPurple.addColorStop(0, `rgba(168, 85, 247, ${haloA * 0.38})`);
+      gPurple.addColorStop(0.5, `rgba(139, 92, 246, ${haloA * 0.12})`);
+      gPurple.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.fillStyle = gPurple;
+      ctx.fillRect(0, 0, w, h);
+    }
+
+    // 2. Style-specific logo choreography
+    if (logoWordmark) {
+      const baseH = h * 0.27;
+      const baseW = baseH * (logoWordmark.width / logoWordmark.height);
+
+      if (cfg.style === STYLES[0]) {
+        // Projeção Cinema: fade + smooth scale-in + subtle diagonal light shimmer
+        const enter = easeOutCubic(clamp01((t - 0.35) / 1.15));
+        const alpha = smoothstep(0.35, 1.15, t);
+        const driftScale = 1.0 + 0.025 * smoothstep(1.2, fadeStart, t);
+        const scale = (0.86 + 0.14 * enter) * driftScale;
+        const dw = baseW * scale;
+        const dh = baseH * scale;
+        const dx = (w - dw) / 2;
+        const dy = (h - dh) / 2;
+
+        ctx.save();
+        ctx.globalAlpha = introAlpha * alpha;
+        ctx.drawImage(logoWordmark, dx, dy, dw, dh);
+
+        // Subtle shimmer sweep across the logo between 1.3s and 2.5s
+        const shimmerT = clamp01((t - 1.3) / 1.15);
+        if (shimmerT > 0 && shimmerT < 1) {
+          ctx.globalCompositeOperation = 'source-atop';
+          const sx = dx - dw * 0.3 + shimmerT * (dw * 1.6);
+          const grad = ctx.createLinearGradient(sx - 90, dy, sx + 90, dy + dh);
+          grad.addColorStop(0, 'rgba(255,255,255,0)');
+          grad.addColorStop(0.5, 'rgba(255,255,255,0.34)');
+          grad.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = grad;
+          ctx.fillRect(dx, dy, dw, dh);
+        }
+        ctx.restore();
+
+      } else if (cfg.style === STYLES[1]) {
+        // Cortina de Luz: thin center beam expands horizontally revealing logo
+        const lineIn = smoothstep(0.15, 0.65, t);
+        const open = easeOutCubic(clamp01((t - 0.55) / 1.05));
+        const lineFade = 1 - smoothstep(1.3, 1.9, t);
+
+        const dw = baseW * (0.94 + 0.06 * open);
+        const dh = baseH * (0.94 + 0.06 * open);
+        const dx = (w - dw) / 2;
+        const dy = (h - dh) / 2;
+
+        // Clipped horizontal reveal
+        ctx.save();
+        const clipW = (dw + 40) * open;
+        ctx.beginPath();
+        ctx.rect(w / 2 - clipW / 2, dy - 20, clipW, dh + 40);
+        ctx.clip();
+        ctx.globalAlpha = introAlpha * smoothstep(0.55, 1.15, t);
+        ctx.drawImage(logoWordmark, dx, dy, dw, dh);
+        ctx.restore();
+
+        // Subtle horizontal projection line
+        if (lineIn * lineFade > 0.01) {
+          const beamW = w * 0.62 * lineIn;
+          const beamGrad = ctx.createLinearGradient(w / 2 - beamW / 2, h / 2, w / 2 + beamW / 2, h / 2);
+          beamGrad.addColorStop(0, 'rgba(56,189,248,0)');
+          beamGrad.addColorStop(0.5, `rgba(186,230,253,${0.7 * lineIn * lineFade})`);
+          beamGrad.addColorStop(1, 'rgba(168,85,247,0)');
+          ctx.fillStyle = beamGrad;
+          ctx.fillRect(w / 2 - beamW / 2, h / 2 - 1.5, beamW, 3);
+        }
+
+      } else if (cfg.style === STYLES[2]) {
+        // Pulso Minimalista: pure ultra-clean cinema fade + gentle zoom
+        const alpha = smoothstep(0.3, 1.35, t);
+        const scale = 0.92 + 0.08 * smoothstep(0.3, fadeStart, t);
+        const dw = baseW * scale;
+        const dh = baseH * scale;
+        ctx.save();
+        ctx.globalAlpha = introAlpha * alpha;
+        ctx.drawImage(logoWordmark, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        ctx.restore();
+
+      } else {
+        // Ícone -> Wordmark: Play+VR icon pops first in center, then glides left revealing wordmark
+        const iconPop = easeOutBack(clamp01((t - 0.25) / 0.75));
+        const iconAlpha = smoothstep(0.25, 0.7, t);
+        const slide = easeOutCubic(clamp01((t - 1.05) / 0.85));
+        const textAlpha = smoothstep(1.25, 1.95, t);
+
+        // Wordmark image contains icon on left (~33% width) and "nuvio" on right (~67%)
+        const dw = baseW;
+        const dh = baseH;
+        const targetX = (w - dw) / 2;
+        const targetY = (h - dh) / 2;
+        const iconRatio = 0.34;
+        const srcIconW = logoWordmark.width * iconRatio;
+        const dstIconW = dw * iconRatio;
+
+        // Draw icon piece moving from center -> final left position
+        const iconCenterStart = (w - dstIconW) / 2;
+        const iconX = iconCenterStart + (targetX - iconCenterStart) * slide;
+        const s = 0.72 + 0.28 * iconPop;
+        const scaledIconW = dstIconW * s;
+        const scaledIconH = dh * s;
+
+        ctx.save();
+        ctx.globalAlpha = introAlpha * iconAlpha;
+        ctx.drawImage(
+          logoWordmark,
+          0, 0, srcIconW, logoWordmark.height,
+          iconX + (dstIconW - scaledIconW) / 2,
+          targetY + (dh - scaledIconH) / 2,
+          scaledIconW, scaledIconH,
+        );
+        ctx.restore();
+
+        // Draw "nuvio" wordmark sliding slightly right & fading in
+        if (textAlpha > 0.005) {
+          const textSlideX = (1 - easeOutCubic(clamp01((t - 1.2) / 0.75))) * -24;
+          ctx.save();
+          ctx.globalAlpha = introAlpha * textAlpha;
+          ctx.drawImage(
+            logoWordmark,
+            srcIconW, 0, logoWordmark.width - srcIconW, logoWordmark.height,
+            targetX + dstIconW + textSlideX, targetY,
+            dw - dstIconW, dh,
+          );
+          ctx.restore();
+        }
+      }
+    }
+    ctx.restore();
+  }
+
+  // 3. Real app crossfade in (clean UI preview mock; on Quest the live Nuvio app reveals here)
+  if (appReveal > 0.002) {
+    ctx.save();
+    ctx.globalAlpha = appReveal;
+    const bg = ctx.createLinearGradient(0, 0, 0, h);
+    bg.addColorStop(0, '#0b1020');
+    bg.addColorStop(1, '#060810');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, w, h);
+    // Clean stylized Nuvio Home layout preview
+    ctx.fillStyle = 'rgba(255,255,255,0.06)';
+    ctx.fillRect(w * 0.05, h * 0.08, w * 0.90, h * 0.42);
+    for (let i = 0; i < 6; i++) {
+      ctx.fillStyle = i === 0 ? 'rgba(56,189,248,0.22)' : 'rgba(255,255,255,0.08)';
+      ctx.fillRect(w * (0.05 + i * 0.152), h * 0.58, w * 0.135, h * 0.34);
+    }
+    ctx.fillStyle = 'rgba(228,228,231,0.75)';
+    ctx.font = '600 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('App NuvioVR (Home real abre aqui no Quest)', w / 2, h * 0.31);
+    ctx.restore();
+  }
+
+  screenTexture.needsUpdate = true;
+
+  // Phase badge
+  const phaseLabel = $('phaseLabel');
+  const phaseDot = $('phaseDot');
+  if (t < 0.35) {
+    phaseLabel.textContent = '1. Sala escura';
+    phaseDot.style.background = '#64748b';
+  } else if (t < fadeStart) {
+    phaseLabel.textContent = '2. Logo + Luz subindo';
+    phaseDot.style.background = '#38bdf8';
+  } else if (t < cfg.totalDur) {
+    phaseLabel.textContent = '3. Revelando app';
+    phaseDot.style.background = '#a855f7';
+  } else {
+    phaseLabel.textContent = '4. App pronto';
+    phaseDot.style.background = '#10b981';
+  }
+}
+
+let model = null;
+let roomLoaded = false;
+let shaderMaterials = [];
+let yaw = 0;
+let pitch = 0;
+let lockedTimeParam = null;
+
+function checkReadyFlag() {
+  if (assetsLoaded && roomLoaded) {
+    renderAtCurrentTime();
+    renderFrameNow();
+    window.__introReady = true;
+  }
+}
+
+function updateUniforms(houseLightPct) {
+  const room = ROOMS[roomSelect.value];
+  const houseLinear = houseLightLinearLevel(houseLightPct);
+  const [sx, sy, sz] = room.seats[seatSelect.value];
+  camera.position.set(sx, sy + EYE_HEIGHT, -sz);
+
+  const screenZ = -0.004 * room.screenWidth;
+  screenMesh.scale.set(room.screenWidth, room.screenHeight, 1);
+  screenMesh.position.set(0, room.screenCenterY, screenZ);
+
+  const gain = screenGlowToggle.checked ? room.defaultGain : 0.0;
+  const roomMode = room.usesBakedHouseLight ? 0 : 1;
+
+  for (const { mat, profile } of shaderMaterials) {
+    const matHouse = profile.isAlwaysLit ? 1.0 : houseLinear;
+    const matGlow = profile.receivesScreenLight ? gain : 0.0;
+    mat.uniforms.uAlbedoFactor.value.set(matHouse, matGlow, profile.specularStrength, profile.specularRoughness);
+    mat.uniforms.uScreenCenterW.value.set(0, room.screenCenterY, screenZ, room.screenWidth / 2);
+    mat.uniforms.uScreenSizeMip.value.set(room.screenHeight / 2, 1, 1, 7.0);
+    mat.uniforms.uRoomParams.value.set(0, 0, roomMode, profile.diffuseBoost);
+    mat.uniforms.uSceneEyePos.value.set(sx, sy + EYE_HEIGHT, sz);
+  }
+}
+
+function renderAtCurrentTime() {
+  const cfg = getConfig();
+  const housePct = computeHouseLightPercent(elapsed, cfg);
+  drawIntroFrame(elapsed, cfg);
+  updateUniforms(housePct);
+  timelineSlider.value = String(Math.min(elapsed, cfg.totalDur));
+  $('timeLabel').textContent = `${elapsed.toFixed(2)}s`;
+  $('lightPctLabel').textContent = `${Math.round(housePct * 100)}%`;
+}
+
+function loadRoom() {
+  const room = ROOMS[roomSelect.value];
+  if (model) world.remove(model);
+  model = null;
+  roomLoaded = false;
+  window.__introReady = false;
+  shaderMaterials = [];
+  if (!room.model) {
+    roomLoaded = true;
+    statusEl.textContent = 'Void pronto';
+    if (lockedTimeParam !== null) {
+      elapsed = lockedTimeParam;
+      playing = false;
+      checkReadyFlag();
+    } else {
+      replay();
+    }
+    return;
+  }
+  const asked = roomSelect.value;
+  statusEl.textContent = `Carregando ${room.model}...`;
+  new GLTFLoader().load(MODELS + room.model, (gltf) => {
+    if (roomSelect.value !== asked) return;
+    gltf.scene.traverse((obj) => {
+      if (!obj.isMesh) return;
+      const src = obj.material;
+      const profile = surfaceProfileFor(src.name || obj.name, room.usesBakedHouseLight);
+      const colorAttr = obj.geometry.attributes.color;
+      const hasVertexColor = !!colorAttr;
+      const hasColorAlpha = !!colorAttr && colorAttr.itemSize === 4;
+
+      const mat = new THREE.ShaderMaterial({
+        vertexShader: ROOM_VERT,
+        fragmentShader: ROOM_FRAG,
+        vertexColors: hasVertexColor,
+        side: THREE.DoubleSide,
+        uniforms: {
+          uAlbedoMap: { value: src.map || null },
+          uHasAlbedoMap: { value: !!src.map },
+          uScreenTex: { value: screenTexture },
+          uAlphaCutoff: { value: src.alphaTest || 0.0 },
+          uHasVertexColor: { value: hasVertexColor },
+          uHasColorAlpha: { value: hasColorAlpha },
+          uAlbedoFactor: { value: new THREE.Vector4(0, 0, profile.specularStrength, profile.specularRoughness) },
+          uScreenCenterW: { value: new THREE.Vector4(0, room.screenCenterY, -0.004 * room.screenWidth, room.screenWidth / 2) },
+          uScreenSizeMip: { value: new THREE.Vector4(room.screenHeight / 2, 1, 1, 7) },
+          uRoomParams: { value: new THREE.Vector4(0, 0, room.usesBakedHouseLight ? 0 : 1, profile.diffuseBoost) },
+          uSceneEyePos: { value: new THREE.Vector3() },
+        },
+      });
+      obj.material = mat;
+      shaderMaterials.push({ mat, profile });
+    });
+    model = gltf.scene;
+    world.add(model);
+    roomLoaded = true;
+    statusEl.textContent = `${asked} pronto`;
+    if (lockedTimeParam !== null) {
+      elapsed = lockedTimeParam;
+      playing = false;
+      checkReadyFlag();
+    } else {
+      replay();
+    }
+  });
+}
+
+function renderFrameNow() {
+  renderer.setSize(innerWidth, innerHeight, false);
+  renderer.domElement.style.width = '100vw';
+  renderer.domElement.style.height = '100vh';
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  camera.rotation.set(pitch, yaw, 0, 'YXZ');
+
+  if (fisheyeToggle.checked) {
+    const rtW = Math.min(3840, Math.round(innerWidth * Math.min(window.devicePixelRatio, 2) * 1.35));
+    const rtH = Math.min(2160, Math.round(innerHeight * Math.min(window.devicePixelRatio, 2) * 1.35));
+    if (!fisheyeTarget || fisheyeTarget.width !== rtW || fisheyeTarget.height !== rtH) {
+      if (fisheyeTarget) fisheyeTarget.dispose();
+      fisheyeTarget = new THREE.WebGLRenderTarget(rtW, rtH, {
+        minFilter: THREE.LinearFilter,
+        magFilter: THREE.LinearFilter,
+        samples: 4,
+      });
+    }
+    renderer.setRenderTarget(fisheyeTarget);
+    renderer.render(scene, camera);
+    renderer.setRenderTarget(null);
+    fisheyeMat.uniforms.tDiffuse.value = fisheyeTarget.texture;
+    fisheyeMat.uniforms.uAspect.value = innerWidth / innerHeight;
+    renderer.render(fisheyeScene, fisheyeCamera);
+  } else {
+    renderer.render(scene, camera);
+  }
+}
+
+function animate(nowMs) {
+  const dt = Math.min((nowMs - lastFrameMs) * 0.001, 0.1);
+  lastFrameMs = nowMs;
+  const cfg = getConfig();
+  if (playing) {
+    elapsed += dt;
+    if (elapsed >= cfg.totalDur) {
+      elapsed = cfg.totalDur;
+      playing = false;
+      $('playPauseBtn').textContent = '▶ Replay';
+    }
+    renderAtCurrentTime();
+  }
+  renderFrameNow();
+  requestAnimationFrame(animate);
+}
+
+renderer.domElement.addEventListener('pointermove', (e) => {
+  if (!(e.buttons & 1)) return;
+  yaw += e.movementX * 0.004;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch + e.movementY * 0.004));
+});
+addEventListener('wheel', (e) => {
+  camera.fov = Math.max(30, Math.min(110, camera.fov + e.deltaY * 0.03));
+});
+addEventListener('keydown', (e) => {
+  if (e.code === 'Space') {
+    e.preventDefault();
+    replay();
+  } else if (e.key === 'h' || e.key === 'H') {
+    $('topBar').classList.toggle('hidden');
+    $('bottomBar').classList.toggle('hidden');
+  }
+});
+
+// Apply optional URL parameters for clean promo captures
+const urlParams = new URLSearchParams(location.search);
+if (urlParams.get('clean') === '1') {
+  $('topBar').classList.add('hidden');
+  $('bottomBar').classList.add('hidden');
+}
+if (urlParams.get('room') && ROOMS[urlParams.get('room')]) roomSelect.value = urlParams.get('room');
+if (urlParams.get('seat') && ROOMS[roomSelect.value].seats[urlParams.get('seat')]) seatSelect.value = urlParams.get('seat');
+if (urlParams.get('fisheye') === '1') {
+  fisheyeToggle.checked = true;
+  camera.fov = Number(urlParams.get('fov') || 122);
+  if (urlParams.get('strength')) fisheyeMat.uniforms.uStrength.value = Number(urlParams.get('strength'));
+} else if (urlParams.get('fov')) {
+  camera.fov = Number(urlParams.get('fov'));
+}
+if (urlParams.get('yaw')) yaw = -THREE.MathUtils.degToRad(Number(urlParams.get('yaw')));
+if (urlParams.get('pitch')) pitch = THREE.MathUtils.degToRad(Number(urlParams.get('pitch')));
+if (urlParams.get('glow') === '1') screenGlowToggle.checked = true;
+if (urlParams.get('t') !== null) lockedTimeParam = Number(urlParams.get('t'));
+
+syncLabels();
+loadRoom();
+requestAnimationFrame(animate);
+</script>
