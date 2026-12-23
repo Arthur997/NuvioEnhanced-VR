@@ -129,7 +129,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 const MODELS = '../../src/full/assets/quest3d/';
 const LOGO_WORDMARK_URL = '../../../composeApp/src/commonMain/composeResources/drawable/app_logo_wordmark.png';
 const LOGO_ICON_URL = '../../../composeApp/src/commonMain/composeResources/drawable/app_icon_original.png';
-const APP_UI_URL = '../../../prints/catalogo.png';
+const CATALOG_SRC_URL = '../../../prints/catalogo.png';
 const EYE_HEIGHT = 1.15;
 
 // Exact match to CinemaLighting.kt: houseLightLinearLevel(sliderPercent)
@@ -233,8 +233,10 @@ function surfaceProfileFor(name, usesBakedHouseLight) {
 }
 
 // --- Offscreen canvas for the intro screen (power-of-2 for mipmaps!) ---
-const SCREEN_TEX_W = 1024;
-const SCREEN_TEX_H = 512;
+const urlParamsEarly = new URLSearchParams(location.search);
+const isCatalogMode = urlParamsEarly.get('mode') === 'catalog';
+const SCREEN_TEX_W = isCatalogMode ? 2048 : 1024;
+const SCREEN_TEX_H = isCatalogMode ? 1024 : 512;
 const screenCanvas = document.createElement('canvas');
 screenCanvas.width = SCREEN_TEX_W;
 screenCanvas.height = SCREEN_TEX_H;
@@ -260,14 +262,17 @@ function loadImage(src) {
 
 let logoWordmark = null;
 let logoIcon = null;
+let catalogImg = null;
 let assetsLoaded = false;
 
 Promise.all([
   loadImage(LOGO_WORDMARK_URL),
   loadImage(LOGO_ICON_URL),
-]).then(([wm, icon]) => {
+  isCatalogMode ? loadImage(CATALOG_SRC_URL) : Promise.resolve(null),
+]).then(([wm, icon, cat]) => {
   logoWordmark = wm;
   logoIcon = icon;
+  catalogImg = cat;
   assetsLoaded = true;
   renderAtCurrentTime();
   checkReadyFlag();
@@ -646,7 +651,225 @@ function computeHouseLightPercent(t, cfg) {
   return (cfg.lightTargetPct / 100) * ease(raw);
 }
 
+function drawRoundRect(c, x, y, w, h, r) {
+  c.beginPath();
+  c.roundRect(x, y, w, h, r);
+  c.closePath();
+}
+
+function drawCatalogWithCinemaMenu() {
+  const w = SCREEN_TEX_W;
+  const h = SCREEN_TEX_H;
+  ctx.fillStyle = '#07080d';
+  ctx.fillRect(0, 0, w, h);
+
+  // 1. Draw the crisp Nuvio catalogue UI cropped cleanly from prints/catalogo.png
+  if (catalogImg) {
+    // Catalog inner bounds in 1429x804 image: x=268..994, y=188..598
+    ctx.drawImage(catalogImg, 268, 188, 726, 410, 0, 0, w, h);
+  }
+
+  // Subtle dark scrim on the right so the Cinema side panel pops cleanly
+  const scrim = ctx.createLinearGradient(w * 0.50, 0, w, 0);
+  scrim.addColorStop(0, 'rgba(5, 5, 10, 0.0)');
+  scrim.addColorStop(0.45, 'rgba(5, 5, 10, 0.55)');
+  scrim.addColorStop(1, 'rgba(5, 5, 10, 0.78)');
+  ctx.fillStyle = scrim;
+  ctx.fillRect(0, 0, w, h);
+
+  // 2. Draw the real v0.2.1 Cinema Options Side Panel (exact Stereo3dPlayerHooks.kt visual style)
+  const panelMargin = Math.round(w * 0.022);
+  const panelW = Math.round(w * 0.315);
+  const panelH = h - panelMargin * 2;
+  const panelX = w - panelW - panelMargin;
+  const panelY = panelMargin;
+
+  // Panel shadow & body
+  ctx.save();
+  ctx.shadowColor = 'rgba(0, 0, 0, 0.65)';
+  ctx.shadowBlur = 42;
+  ctx.shadowOffsetX = -10;
+  drawRoundRect(ctx, panelX, panelY, panelW, panelH, 28);
+  ctx.fillStyle = 'rgba(21, 20, 28, 0.96)';
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.11)';
+  ctx.stroke();
+
+  // Clip inside panel
+  drawRoundRect(ctx, panelX, panelY, panelW, panelH, 28);
+  ctx.clip();
+
+  const padX = panelX + 34;
+  const innerW = panelW - 68;
+  let cy = panelY + 52;
+
+  // Header
+  ctx.fillStyle = '#f4f4f8';
+  ctx.font = '700 34px system-ui, -apple-system, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('Cinema', padX, cy);
+  cy += 42;
+
+  const drawSectionHeader = (title, hint) => {
+    cy += 14;
+    ctx.fillStyle = '#c4c2d4';
+    ctx.font = '600 20px system-ui, -apple-system, sans-serif';
+    ctx.fillText(title, padX, cy);
+    cy += 24;
+    ctx.fillStyle = '#8b889e';
+    ctx.font = '400 16px system-ui, -apple-system, sans-serif';
+    ctx.fillText(hint, padX, cy);
+    cy += 22;
+  };
+
+  const drawOptionRow = (label, selected) => {
+    const rowH = 48;
+    drawRoundRect(ctx, padX, cy, innerW, rowH, 14);
+    ctx.fillStyle = selected ? 'rgba(168, 85, 247, 0.17)' : 'rgba(255, 255, 255, 0.055)';
+    ctx.fill();
+    ctx.lineWidth = selected ? 2.5 : 1;
+    ctx.strokeStyle = selected ? '#a855f7' : 'rgba(255, 255, 255, 0.06)';
+    ctx.stroke();
+
+    ctx.fillStyle = selected ? '#f5f3ff' : '#d4d4df';
+    ctx.font = `${selected ? '600' : '500'} 20px system-ui, -apple-system, sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.fillText(label, padX + 20, cy + rowH / 2 + 1);
+
+    if (selected) {
+      // Active dot / check indicator on right
+      ctx.beginPath();
+      ctx.arc(padX + innerW - 24, cy + rowH / 2, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#c084fc';
+      ctx.fill();
+    }
+    cy += rowH + 10;
+  };
+
+  const drawPillPair = (leftLabel, rightLabel, leftSelected) => {
+    const rowH = 48;
+    const gap = 12;
+    const halfW = (innerW - gap) / 2;
+    const items = [
+      { label: leftLabel, x: padX, selected: leftSelected },
+      { label: rightLabel, x: padX + halfW + gap, selected: !leftSelected },
+    ];
+    for (const item of items) {
+      drawRoundRect(ctx, item.x, cy, halfW, rowH, 14);
+      ctx.fillStyle = item.selected ? 'rgba(168, 85, 247, 0.17)' : 'rgba(255, 255, 255, 0.055)';
+      ctx.fill();
+      ctx.lineWidth = item.selected ? 2.5 : 1;
+      ctx.strokeStyle = item.selected ? '#a855f7' : 'rgba(255, 255, 255, 0.06)';
+      ctx.stroke();
+      ctx.fillStyle = item.selected ? '#f5f3ff' : '#d4d4df';
+      ctx.font = `${item.selected ? '600' : '500'} 20px system-ui, -apple-system, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(item.label, item.x + halfW / 2, cy + rowH / 2 + 1);
+    }
+    ctx.textAlign = 'left';
+    cy += rowH + 10;
+  };
+
+  // Surroundings
+  drawSectionHeader('Surroundings', 'Where you watch.');
+  drawOptionRow('Cinema', true);
+  drawOptionRow('Loft', false);
+  drawOptionRow('Void', false);
+  drawOptionRow('My room (passthrough)', false);
+
+  // Screen shape
+  drawSectionHeader('Screen shape', 'Curved wraps the picture around your view.');
+  drawPillPair('Flat', 'Curved', false);
+
+  // Seat
+  drawSectionHeader('Seat', 'How far from the screen you sit.');
+  const seatRowH = 46;
+  const seatGap = 10;
+  const thirdW = (innerW - seatGap * 2) / 3;
+  ['Front', 'Middle', 'Back'].forEach((lbl, idx) => {
+    const sx = padX + idx * (thirdW + seatGap);
+    const sel = idx === 1;
+    drawRoundRect(ctx, sx, cy, thirdW, seatRowH, 13);
+    ctx.fillStyle = sel ? 'rgba(168, 85, 247, 0.17)' : 'rgba(255, 255, 255, 0.055)';
+    ctx.fill();
+    ctx.lineWidth = sel ? 2.5 : 1;
+    ctx.strokeStyle = sel ? '#a855f7' : 'rgba(255, 255, 255, 0.06)';
+    ctx.stroke();
+    ctx.fillStyle = sel ? '#f5f3ff' : '#d4d4df';
+    ctx.font = `${sel ? '600' : '500'} 19px system-ui, -apple-system, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.fillText(lbl, sx + thirdW / 2, cy + seatRowH / 2 + 1);
+  });
+  ctx.textAlign = 'left';
+  cy += seatRowH + 10;
+
+  // Room lights slider card
+  drawSectionHeader('Room lights', 'How bright the room is.');
+  const cardH = 102;
+  drawRoundRect(ctx, padX, cy, innerW, cardH, 16);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.055)';
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = 'rgba(255, 255, 255, 0.07)';
+  ctx.stroke();
+
+  ctx.fillStyle = '#c084fc';
+  ctx.font = '700 24px system-ui, -apple-system, sans-serif';
+  ctx.fillText('80%', padX + 20, cy + 32);
+
+  // - and + buttons
+  const btnSize = 36;
+  const plusX = padX + innerW - 18 - btnSize;
+  const minusX = plusX - 10 - btnSize;
+  for (const [bx, sym] of [[minusX, '−'], [plusX, '+']]) {
+    drawRoundRect(ctx, bx, cy + 14, btnSize, btnSize, 10);
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+    ctx.fill();
+    ctx.fillStyle = '#f4f4f8';
+    ctx.font = '600 22px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(sym, bx + btnSize / 2, cy + 33);
+  }
+  ctx.textAlign = 'left';
+
+  // Slider track at 80%
+  const trackX = padX + 20;
+  const trackW = innerW - 40;
+  const trackY = cy + 74;
+  drawRoundRect(ctx, trackX, trackY - 4, trackW, 8, 4);
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
+  ctx.fill();
+  drawRoundRect(ctx, trackX, trackY - 4, trackW * 0.80, 8, 4);
+  const sGrad = ctx.createLinearGradient(trackX, 0, trackX + trackW, 0);
+  sGrad.addColorStop(0, '#38bdf8');
+  sGrad.addColorStop(1, '#a855f7');
+  ctx.fillStyle = sGrad;
+  ctx.fill();
+  ctx.beginPath();
+  ctx.arc(trackX + trackW * 0.80, trackY, 12, 0, Math.PI * 2);
+  ctx.fillStyle = '#f5f3ff';
+  ctx.fill();
+  ctx.lineWidth = 3;
+  ctx.strokeStyle = '#a855f7';
+  ctx.stroke();
+  cy += cardH + 10;
+
+  // Screen light toggle
+  drawSectionHeader('Light from the screen', 'The walls take on the colours of the film.');
+  drawPillPair('On', 'Off', true);
+
+  ctx.restore();
+  screenTexture.needsUpdate = true;
+}
+
 function drawIntroFrame(t, cfg) {
+  if (isCatalogMode) {
+    drawCatalogWithCinemaMenu();
+    return;
+  }
   const w = SCREEN_TEX_W;
   const h = SCREEN_TEX_H;
   const fadeStart = Math.max(0.5, cfg.totalDur - cfg.fadeDur);

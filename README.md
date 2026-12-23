@@ -1,8 +1,9 @@
 <div align="center">
 
-  <img src="prints/banner%20nuviovr.png" alt="NuvioVR: a film playing in the virtual cinema" width="880" />
-
-  <h1>NuvioVR</h1>
+  <picture>
+    <source media="(prefers-color-scheme: light)" srcset="assets/logo/nuvio%20vr%20long.png" />
+    <img src="assets/logo/nuvio%20long%20sem%20fundo.png" alt="NuvioVR" width="420" />
+  </picture>
 
   <p>
     Nuvio for the Meta Quest. The whole app runs inside a virtual cinema, a Japanese loft, a dark void,
@@ -27,13 +28,13 @@ subtitles and your place saved.
 
 ## Screenshots
 
-| Upgraded Cinema with reactive screen glow | New Japanese Loft room |
+| Virtual Cinema | Japanese Loft |
 |---|---|
-| <img src="prints/cinema_v2.png" alt="Upgraded virtual cinema with leather seats and real-time screen glow" /> | <img src="prints/loft.png" alt="Japanese loft room with shoji screens, tatami and reactive screen lighting" /> |
+| <img src="prints/promo_cinema_fisheye.png" alt="Virtual cinema room with leather seats, warm sconces and NuvioVR entrance logo" /> | <img src="prints/promo_loft_fisheye.png" alt="Japanese loft room with shoji screens, tatami, warm lantern and NuvioVR entrance logo" /> |
 
-| The catalogue, inside the cinema | A film in your own room |
+| The catalogue with Cinema options open | A film in your own room (Passthrough) |
 |---|---|
-| <img src="prints/catalogo.png" alt="The Nuvio catalogue on a panel inside the virtual cinema" /> | <img src="prints/pass.png" alt="A film on a floating screen over the real room, through passthrough" /> |
+| <img src="prints/catalogo_v2.png" alt="The Nuvio catalogue inside the upgraded virtual cinema with the Cinema options menu open" /> | <img src="prints/pass.png" alt="A film on a floating screen over the real room, through passthrough" /> |
 
 ## Install
 
@@ -58,6 +59,8 @@ playback).
 
 ### Cinema & Rooms
 
+- **Cold-start cinema entrance.** Opening the app starts in a dark room and smoothly raises the house lights to 80%
+  while the NuvioVR emblem reveals the wordmark and crossfades directly into the app.
 - **Three virtual environments.** Choose between the upgraded **Cinema** (leather seats, acoustic wall panels, warm
   sconces and exit signage), the new **Loft** (Japanese room with shoji screens, tatami, warm lantern and Front/Back
   viewing positions), or **Void** (the screen alone in the dark).
