@@ -71,3 +71,15 @@
 # Audio Sync speech recognition uses JNI to read configuration fields by name.
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keep interface com.k2fsa.sherpa.onnx.** { *; }
+
+# Meta Spatial SDK registers SystemBase/ComponentBase/SpatialFeature subclasses by KClass
+# identity and JNI; prevent R8 from merging or obfuscating them into duplicate classes.
+-keep class com.meta.spatial.** { *; }
+-keep interface com.meta.spatial.** { *; }
+-keep class com.meta.xr.** { *; }
+-keep class * extends com.meta.spatial.core.SystemBase { *; }
+-keep class * extends com.meta.spatial.core.ComponentBase { *; }
+-dontwarn com.meta.spatial.**
+-dontwarn com.meta.xr.**
+-keep class com.nuvio.app.quest3d.** { *; }
+-keep class com.nuvio.app.features.player.quest3d.** { *; }
